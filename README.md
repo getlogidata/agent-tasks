@@ -2,8 +2,12 @@
 
 **English** | [Tiếng Việt](README.vi.md)
 
-An MCP server that manages tasks for Claude Code: plan → tasks (dependencies, subtasks, scope) → run in parallel → mandatory progress updates → dashboard.
+An MCP server that manages tasks for Claude Code and Codex: plan → tasks (dependencies, subtasks, scope) → run in parallel → mandatory progress updates → dashboard.
 Shared across **many projects**, with one DB and one dashboard per machine.
+
+**Everything runs entirely on your own machine.** Tasks live in a local SQLite file, the dashboard listens only on
+`127.0.0.1`, and nothing is sent to any server: no account, no cloud, no telemetry. The network is only needed to
+install (clone the repo, download dependencies).
 
 ![Overview tab](docs/images/overview-en.png)
 

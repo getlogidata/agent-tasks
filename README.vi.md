@@ -2,8 +2,12 @@
 
 [English](README.md) | **Tiếng Việt**
 
-MCP server quản lý task cho Claude Code: plan → task (phụ thuộc, task con, scope) → chạy song song → cập nhật bắt buộc → dashboard.
+MCP server quản lý task cho Claude Code và Codex: plan → task (phụ thuộc, task con, scope) → chạy song song → cập nhật bắt buộc → dashboard.
 Dùng chung cho **nhiều project**, mỗi máy một DB và một dashboard.
+
+**Toàn bộ chạy hoàn toàn trên máy local của bạn.** Task lưu trong một file SQLite trên máy, dashboard chỉ nghe ở
+`127.0.0.1`, không gửi dữ liệu lên server nào: không tài khoản, không cloud, không telemetry. Chỉ cần mạng lúc cài
+đặt (clone repo, tải thư viện).
 
 ![Tab Tổng quan](docs/images/overview-vi.png)
 
