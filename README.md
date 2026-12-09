@@ -10,7 +10,7 @@ Shared across **many projects**, with one DB and one dashboard per machine.
 | Core + SQLite (WAL) | `agent_tasks/core.py` |
 | MCP over stdio (15 tools) | `agent_tasks/server.py` |
 | Hooks that enforce the workflow | `agent_tasks/hooks.py` |
-| Dashboard: Overview tab (KPIs, status breakdown, burn-up, tasks done per day, by plan/project, needs a decision, longest running) + Task board tab | `agent_tasks/dashboard.py` + `dashboard.html` |
+| Dashboard: Overview tab (KPIs, status breakdown, burn-up, tasks done per day, by plan/project, needs a decision, longest running) + Task board tab + Log tab, English / Vietnamese (EN · VI switch, defaults to the browser language) | `agent_tasks/dashboard.py` + `dashboard.html` |
 | Workflow skill | `skill/agent-tasks/SKILL.md` |
 | Install + project management | `install.py` |
 
