@@ -5,6 +5,10 @@
 MCP server quản lý task cho Claude Code: plan → task (phụ thuộc, task con, scope) → chạy song song → cập nhật bắt buộc → dashboard.
 Dùng chung cho **nhiều project**, mỗi máy một DB và một dashboard.
 
+![Tab Tổng quan](docs/images/overview-vi.png)
+
+![Bảng task với khung chi tiết task](docs/images/board-vi.png)
+
 | Thành phần | File |
 |---|---|
 | Lõi + SQLite (WAL) | `agent_tasks/core.py` |

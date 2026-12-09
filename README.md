@@ -5,6 +5,10 @@
 An MCP server that manages tasks for Claude Code: plan → tasks (dependencies, subtasks, scope) → run in parallel → mandatory progress updates → dashboard.
 Shared across **many projects**, with one DB and one dashboard per machine.
 
+![Overview tab](docs/images/overview-en.png)
+
+![Task board with the task detail drawer](docs/images/board-en.png)
+
 | Component | File |
 |---|---|
 | Core + SQLite (WAL) | `agent_tasks/core.py` |
