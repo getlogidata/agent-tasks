@@ -29,11 +29,6 @@ Dữ liệu theo user, tách khỏi code (code đặt đâu cũng được):
 | Config | `~/.config/agent_tasks/config.json` | `AGENT_TASKS_CONFIG` |
 | DB + log dashboard | `~/.local/share/agent_tasks/` | `AGENT_TASKS_DATA` (hoặc `AGENT_TASKS_DB` cho riêng file DB) |
 
-DB **không** nằm trong source code ⇒ `git pull`/`clean`/clone lại không mất dữ liệu, không bị commit nhầm.
-Đổi chỗ DB: thêm `"db": "/đường/dẫn/tasks.db"` vào `config.json` (MCP, hook, dashboard cùng đọc). Không nên dùng
-biến môi trường, vì phải đặt cho cả 3 tiến trình, sót một là ghi ra 2 DB. Đóng hết phiên Claude rồi copy `tasks.db` cũ sang trước khi đổi.
-Mỗi máy một DB, không đồng bộ giữa các máy.
-
 ## Cài đặt
 
 ### Claude Code
@@ -116,6 +111,7 @@ Ngoài các project đó: hook im lặng, tool MCP vẫn gọi được nhưng k
 | `strict` | mặc định `false`; `true` = chặn dừng cả khi sửa file mà không gắn task |
 | `stale_minutes` | task in_progress im lặng quá số phút này bị đánh dấu "im lặng" (mặc định 30) |
 | `dashboard_port` | mặc định 8765 |
+| `db` | đường dẫn file DB (mặc định `~/.local/share/agent_tasks/tasks.db`) |
 
 ### Hook làm gì
 

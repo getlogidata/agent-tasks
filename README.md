@@ -29,11 +29,6 @@ Data lives per user, separate from the code (the code can sit anywhere):
 | Config | `~/.config/agent_tasks/config.json` | `AGENT_TASKS_CONFIG` |
 | DB + dashboard log | `~/.local/share/agent_tasks/` | `AGENT_TASKS_DATA` (or `AGENT_TASKS_DB` for the DB file only) |
 
-The DB is **not** in the source tree, so `git pull`, `git clean` or a fresh clone never loses data, and it can't be committed by mistake.
-To move the DB, add `"db": "/path/to/tasks.db"` to `config.json` (the MCP server, hooks and dashboard all read it). Avoid the
-environment variable for this: it must be set for all 3 processes, and missing one means writing to 2 DBs. Close every Claude session and copy the old `tasks.db` over before switching.
-Each machine has its own DB; nothing syncs between machines.
-
 ## Installation
 
 ### Claude Code
@@ -116,6 +111,7 @@ Outside those projects the hooks stay silent; MCP tools still work but nothing i
 | `strict` | default `false`; `true` = also block stopping when files were edited without a task attached |
 | `stale_minutes` | an in_progress task with no update for this many minutes is flagged "silent" (default 30) |
 | `dashboard_port` | default 8765 |
+| `db` | DB file path (default `~/.local/share/agent_tasks/tasks.db`) |
 
 ### What the hooks do
 
