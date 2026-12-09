@@ -1,0 +1,812 @@
+"""Lõi agent_tasks: schema SQLite + nghiệp vụ task. Chỉ dùng thư viện chuẩn
+(để hook Claude Code chạy bằng python3 hệ thống, không cần venv)."""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import time
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+# Cấu hình + dữ liệu theo user/máy, tách khỏi code (code đặt đâu cũng được, dùng chung cho nhiều project)
+CONFIG_PATH = Path(os.environ.get("AGENT_TASKS_CONFIG") or Path.home() / ".config" / "agent_tasks" / "config.json")
+DATA_DIR = Path(os.environ.get("AGENT_TASKS_DATA") or Path.home() / ".local" / "share" / "agent_tasks")
+MARKER = ".agent_tasks.json"  # đặt ở gốc repo để bật agent_tasks cho repo đó (commit được cho cả team)
+TZ = timezone(timedelta(hours=7))
+
+STATUSES = ("todo", "in_progress", "paused", "blocked", "done", "failed", "cancelled")
+OPEN = ("todo", "in_progress", "paused", "blocked", "failed")
+CLOSED = ("done", "cancelled")
+
+
+def load_config() -> dict:
+    cfg = {"projects": [], "all_git_repos": False, "strict": False, "stale_minutes": 30,
+           "dashboard_port": 8765, "db": str(DATA_DIR / "tasks.db")}
+    if CONFIG_PATH.exists():
+        cfg.update(json.loads(CONFIG_PATH.read_text(encoding="utf-8")))
+    cfg["projects"] = cfg.get("projects", []) + cfg.pop("repos", [])  # tương thích khoá cũ
+    if os.environ.get("AGENT_TASKS_DB"):
+        cfg["db"] = os.environ["AGENT_TASKS_DB"]
+    return cfg
+
+
+def save_config(cfg: dict):
+    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    keep = {k: v for k, v in cfg.items() if k != "db" or v != str(DATA_DIR / "tasks.db")}
+    CONFIG_PATH.write_text(json.dumps(keep, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _git_root(start: Path) -> Path | None:
+    """Gốc repo chính; worktree (.git là file) quy về repo chính để chung tên project."""
+    for d in [start, *start.parents]:
+        g = d / ".git"
+        if g.is_dir():
+            return d
+        if g.is_file():
+            txt = g.read_text(encoding="utf-8", errors="ignore").strip()
+            if txt.startswith("gitdir:"):
+                gd = Path(txt.split(":", 1)[1].strip())
+                gd = gd if gd.is_absolute() else (d / gd).resolve()
+                if gd.parent.name == "worktrees":  # <repo>/.git/worktrees/<tên>
+                    return gd.parent.parent.parent
+            return d
+    return None
+
+
+def resolve_project(cwd: str | None, cfg: dict | None = None) -> dict | None:
+    """Project mà cwd thuộc về, theo thứ tự ưu tiên:
+    1. file .agent_tasks.json gần nhất đi ngược lên ({"enabled": false} = tắt);
+    2. config.projects (đường dẫn dài nhất khớp);
+    3. all_git_repos=true → gốc git repo.
+    Trả {name, path, strict} hoặc None (agent_tasks không áp)."""
+    cfg = cfg or load_config()
+    c = Path(os.path.realpath(cwd or os.getcwd()))
+    for d in [c, *c.parents]:
+        m = d / MARKER
+        if m.is_file():
+            try:
+                mk = json.loads(m.read_text(encoding="utf-8") or "{}")
+            except ValueError:
+                mk = {}
+            if mk.get("enabled", True) is False:
+                return None
+            return {"name": mk.get("name") or d.name, "path": str(d), "strict": mk.get("strict", cfg["strict"])}
+    best = None
+    for pr in cfg["projects"]:
+        p = Path(os.path.realpath(os.path.expanduser(pr["path"])))
+        if (c == p or p in c.parents) and (not best or len(str(p)) > len(best["path"])):
+            best = {"name": pr.get("name") or p.name, "path": str(p), "strict": pr.get("strict", cfg["strict"])}
+    if best:
+        return best
+    if cfg.get("all_git_repos"):
+        g = _git_root(c)
+        if g:
+            return {"name": g.name, "path": str(g), "strict": cfg["strict"]}
+    return None
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS plans(
+  id INTEGER PRIMARY KEY, title TEXT NOT NULL, goal TEXT, source TEXT, repo TEXT,
+  status TEXT NOT NULL DEFAULT 'active', created_at REAL, updated_at REAL);
+CREATE TABLE IF NOT EXISTS tasks(
+  id INTEGER PRIMARY KEY, plan_id INTEGER REFERENCES plans(id), parent_id INTEGER REFERENCES tasks(id),
+  key TEXT, title TEXT NOT NULL, description TEXT, acceptance TEXT, repo TEXT,
+  scope TEXT DEFAULT '[]', priority INTEGER DEFAULT 2, status TEXT NOT NULL DEFAULT 'todo',
+  progress INTEGER DEFAULT 0, owner TEXT, session_id TEXT, blocked_reason TEXT,
+  summary TEXT, outputs TEXT DEFAULT '[]',
+  created_at REAL, started_at REAL, updated_at REAL, finished_at REAL, last_event_at REAL);
+CREATE TABLE IF NOT EXISTS deps(
+  task_id INTEGER NOT NULL REFERENCES tasks(id), depends_on INTEGER NOT NULL REFERENCES tasks(id),
+  PRIMARY KEY(task_id, depends_on));
+CREATE TABLE IF NOT EXISTS events(
+  id INTEGER PRIMARY KEY, task_id INTEGER, plan_id INTEGER, ts REAL, kind TEXT, message TEXT,
+  progress INTEGER, actor TEXT, session_id TEXT, data TEXT);
+CREATE TABLE IF NOT EXISTS sessions(
+  session_id TEXT PRIMARY KEY, cwd TEXT, repo TEXT, started_at REAL, last_seen REAL,
+  turn_started_at REAL, edited_at REAL, status TEXT DEFAULT 'active');
+CREATE INDEX IF NOT EXISTS ix_tasks_plan ON tasks(plan_id, status);
+CREATE INDEX IF NOT EXISTS ix_events_task ON events(task_id, ts);
+"""
+
+
+class TaskError(Exception):
+    pass
+
+
+def now() -> float:
+    return time.time()
+
+
+def fmt_ts(ts: float | None) -> str | None:
+    return datetime.fromtimestamp(ts, TZ).strftime("%Y-%m-%d %H:%M") if ts else None
+
+
+def connect(path: str | None = None) -> sqlite3.Connection:
+    path = path or load_config()["db"]
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(path, timeout=10, isolation_level=None)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA busy_timeout=10000")
+    con.execute("PRAGMA foreign_keys=ON")
+    con.executescript(SCHEMA)
+    return con
+
+
+class tx:
+    """Giao dịch ghi IMMEDIATE — khoá ghi ngay để claim task là nguyên tử giữa nhiều phiên."""
+
+    def __init__(self, con):
+        self.con = con
+
+    def __enter__(self):
+        self.con.execute("BEGIN IMMEDIATE")
+        return self.con
+
+    def __exit__(self, et, ev, tb):
+        self.con.execute("ROLLBACK" if et else "COMMIT")
+
+
+# ───────────────────────── tiện ích ─────────────────────────
+
+def tid(v) -> int:
+    """Nhận 12 | '12' | 'T12' | 't-12'."""
+    if isinstance(v, int):
+        return v
+    s = str(v).strip().upper().lstrip("T").lstrip("-")
+    if not s.isdigit():
+        raise TaskError(f"task id không hợp lệ: {v!r}")
+    return int(s)
+
+
+def pid(v) -> int:
+    if isinstance(v, int):
+        return v
+    s = str(v).strip().upper().lstrip("P").lstrip("-")
+    if not s.isdigit():
+        raise TaskError(f"plan id không hợp lệ: {v!r}")
+    return int(s)
+
+
+def _task_row(con, task_id: int) -> sqlite3.Row:
+    r = con.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+    if not r:
+        raise TaskError(f"không có task T{task_id}")
+    return r
+
+
+def _event(con, task_id, plan_id, kind, message=None, progress=None, actor=None, session_id=None, data=None):
+    ts = now()
+    con.execute("INSERT INTO events(task_id,plan_id,ts,kind,message,progress,actor,session_id,data) "
+                "VALUES(?,?,?,?,?,?,?,?,?)",
+                (task_id, plan_id, ts, kind, message, progress, actor, session_id,
+                 json.dumps(data, ensure_ascii=False) if data else None))
+    if task_id:
+        con.execute("UPDATE tasks SET last_event_at=?, updated_at=? WHERE id=?", (ts, ts, task_id))
+
+
+def _deps(con, task_id):
+    return [r[0] for r in con.execute("SELECT depends_on FROM deps WHERE task_id=?", (task_id,))]
+
+
+def _would_cycle(con, task_id, dep_id) -> bool:
+    """Thêm task_id -> dep_id có tạo vòng không (dep_id có phụ thuộc ngược về task_id?)."""
+    stack, seen = [dep_id], set()
+    while stack:
+        cur = stack.pop()
+        if cur == task_id:
+            return True
+        if cur in seen:
+            continue
+        seen.add(cur)
+        stack.extend(_deps(con, cur))
+    return False
+
+
+def _add_dep(con, task_id, dep_id):
+    if task_id == dep_id:
+        raise TaskError("task không thể phụ thuộc chính nó")
+    _task_row(con, dep_id)
+    if _would_cycle(con, task_id, dep_id):
+        raise TaskError(f"T{task_id} -> T{dep_id} tạo vòng phụ thuộc")
+    con.execute("INSERT OR IGNORE INTO deps VALUES(?,?)", (task_id, dep_id))
+
+
+def _children(con, task_id):
+    return con.execute("SELECT * FROM tasks WHERE parent_id=?", (task_id,)).fetchall()
+
+
+def _ancestors(con, task_id):
+    out, cur = [], _task_row(con, task_id)["parent_id"]
+    while cur:
+        r = _task_row(con, cur)
+        out.append(r)
+        cur = r["parent_id"]
+    return out
+
+
+def _deps_done(con, task_id) -> tuple[bool, list[str]]:
+    """Task và mọi tổ tiên: phụ thuộc đã done/cancelled chưa."""
+    ids = [task_id] + [a["id"] for a in _ancestors(con, task_id)]
+    waiting = []
+    for i in ids:
+        for d in _deps(con, i):
+            st = _task_row(con, d)["status"]
+            if st not in CLOSED:
+                waiting.append(f"T{d}({st})")
+    return (not waiting, waiting)
+
+
+def _rollup_parent(con, parent_id, actor=None, session_id=None):
+    """Cập nhật task cha theo task con: % trung bình, trạng thái tổng hợp."""
+    while parent_id:
+        p = _task_row(con, parent_id)
+        kids = _children(con, parent_id)
+        if not kids:
+            return
+        live = [k for k in kids if k["status"] != "cancelled"] or kids
+        prog = round(sum(100 if k["status"] == "done" else (k["progress"] or 0) for k in live) / len(live))
+        sts = {k["status"] for k in live}
+        if sts <= {"done", "cancelled"}:
+            new = "done"
+        elif "in_progress" in sts or "done" in sts:
+            new = "in_progress"
+        elif "failed" in sts:
+            new = "failed"
+        elif sts == {"blocked"}:
+            new = "blocked"
+        else:
+            new = p["status"] if p["status"] in ("todo", "paused") else "todo"
+        if p["status"] == "cancelled":
+            new = "cancelled"
+        if new != p["status"] or prog != p["progress"]:
+            ts = now()
+            con.execute("UPDATE tasks SET status=?, progress=?, updated_at=?, "
+                        "started_at=COALESCE(started_at, CASE WHEN ?='in_progress' THEN ? END), "
+                        "finished_at=CASE WHEN ?='done' THEN ? ELSE NULL END WHERE id=?",
+                        (new, prog, ts, new, ts, new, ts, parent_id))
+            if new != p["status"]:
+                _event(con, parent_id, p["plan_id"], "rollup", f"tổng hợp từ task con: {p['status']} → {new}",
+                       prog, actor, session_id)
+        parent_id = p["parent_id"]
+
+
+def task_dict(con, r: sqlite3.Row, detail=False) -> dict:
+    d = {k: r[k] for k in ("id", "plan_id", "parent_id", "key", "title", "status", "progress",
+                           "priority", "owner", "repo", "blocked_reason")}
+    d["id"] = f"T{r['id']}"
+    d["parent_id"] = f"T{r['parent_id']}" if r["parent_id"] else None
+    d["plan_id"] = f"P{r['plan_id']}" if r["plan_id"] else None
+    d["depends_on"] = [f"T{x}" for x in _deps(con, r["id"])]
+    d["scope"] = json.loads(r["scope"] or "[]")
+    d["has_children"] = bool(con.execute("SELECT 1 FROM tasks WHERE parent_id=? LIMIT 1", (r["id"],)).fetchone())
+    d["updated"] = fmt_ts(r["last_event_at"] or r["updated_at"])
+    if r["status"] in ("todo", "paused"):
+        ok, waiting = _deps_done(con, r["id"])
+        d["waiting_on"] = waiting
+    stale = load_config()["stale_minutes"] * 60
+    d["stale"] = r["status"] == "in_progress" and (now() - (r["last_event_at"] or r["updated_at"] or 0)) > stale
+    if detail:
+        d.update(description=r["description"], acceptance=r["acceptance"], summary=r["summary"],
+                 outputs=json.loads(r["outputs"] or "[]"), session_id=r["session_id"],
+                 created=fmt_ts(r["created_at"]), started=fmt_ts(r["started_at"]),
+                 finished=fmt_ts(r["finished_at"]))
+        d["dependents"] = [f"T{x[0]}" for x in con.execute("SELECT task_id FROM deps WHERE depends_on=?", (r["id"],))]
+        d["children"] = [task_dict(con, c) for c in _children(con, r["id"])]
+        d["events"] = [dict(ts=fmt_ts(e["ts"]), kind=e["kind"], message=e["message"], progress=e["progress"],
+                            actor=e["actor"])
+                       for e in con.execute("SELECT * FROM events WHERE task_id=? ORDER BY id DESC LIMIT 30",
+                                            (r["id"],))]
+    return d
+
+
+# ───────────────────────── plan / task ─────────────────────────
+
+def create_plan(con, title, goal=None, source=None, repo=None, tasks=None, actor=None) -> dict:
+    """tasks: [{key,title,description,acceptance,parent,depends_on:[key|T<id>],scope:[path],priority,repo}]"""
+    tasks = tasks or []
+    with tx(con):
+        ts = now()
+        cur = con.execute("INSERT INTO plans(title,goal,source,repo,created_at,updated_at) VALUES(?,?,?,?,?,?)",
+                          (title, goal, source, repo, ts, ts))
+        plan_id = cur.lastrowid
+        _event(con, None, plan_id, "plan_created", title, actor=actor)
+        keymap = _insert_tasks(con, plan_id, tasks, repo, actor)
+    return {"plan_id": f"P{plan_id}", "tasks": {k: f"T{v}" for k, v in keymap.items()},
+            "report": report(con, plan_id)}
+
+
+def _insert_tasks(con, plan_id, tasks, default_repo, actor):
+    keymap: dict[str, int] = {}
+    ts = now()
+    keys = [t.get("key") for t in tasks if t.get("key")]
+    if len(keys) != len(set(keys)):
+        raise TaskError("key task bị trùng")
+    # lượt 1: tạo task (cha trước con nhờ xử lý theo thứ tự + lượt 2 gắn parent)
+    for i, t in enumerate(tasks):
+        if not t.get("title"):
+            raise TaskError(f"task #{i} thiếu title")
+        cur = con.execute(
+            "INSERT INTO tasks(plan_id,key,title,description,acceptance,repo,scope,priority,created_at,updated_at)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (plan_id, t.get("key"), t["title"], t.get("description"), t.get("acceptance"),
+             t.get("repo") or default_repo, json.dumps(t.get("scope") or [], ensure_ascii=False),
+             int(t.get("priority") or 2), ts, ts))
+        keymap[t.get("key") or f"#{i}"] = cur.lastrowid
+        _event(con, cur.lastrowid, plan_id, "created", t["title"], actor=actor)
+
+    def ref(v):
+        if isinstance(v, str) and v in keymap:
+            return keymap[v]
+        return tid(v)
+
+    for i, t in enumerate(tasks):
+        me = keymap[t.get("key") or f"#{i}"]
+        if t.get("parent"):
+            con.execute("UPDATE tasks SET parent_id=? WHERE id=?", (ref(t["parent"]), me))
+        for d in t.get("depends_on") or []:
+            _add_dep(con, me, ref(d))
+    return keymap
+
+
+def add_tasks(con, plan_id, tasks, actor=None) -> dict:
+    plan_id = pid(plan_id)
+    with tx(con):
+        p = con.execute("SELECT * FROM plans WHERE id=?", (plan_id,)).fetchone()
+        if not p:
+            raise TaskError(f"không có plan P{plan_id}")
+        keymap = _insert_tasks(con, plan_id, tasks, p["repo"], actor)
+        for v in keymap.values():
+            r = _task_row(con, v)
+            if r["parent_id"]:
+                _rollup_parent(con, r["parent_id"], actor)
+    return {"tasks": {k: f"T{v}" for k, v in keymap.items()}}
+
+
+def update_task(con, task_id, actor=None, **f) -> dict:
+    """Sửa thông tin (không đổi trạng thái thực thi): title, description, acceptance, priority, scope, parent,
+    add_depends_on, remove_depends_on."""
+    task_id = tid(task_id)
+    with tx(con):
+        r = _task_row(con, task_id)
+        sets, vals = [], []
+        for k in ("title", "description", "acceptance", "priority", "repo"):
+            if f.get(k) is not None:
+                sets.append(f"{k}=?")
+                vals.append(f[k])
+        if f.get("scope") is not None:
+            sets.append("scope=?")
+            vals.append(json.dumps(f["scope"], ensure_ascii=False))
+        if f.get("parent") is not None:
+            sets.append("parent_id=?")
+            vals.append(tid(f["parent"]) if f["parent"] else None)
+        if sets:
+            con.execute(f"UPDATE tasks SET {','.join(sets)}, updated_at=? WHERE id=?", (*vals, now(), task_id))
+        for d in f.get("add_depends_on") or []:
+            _add_dep(con, task_id, tid(d))
+        for d in f.get("remove_depends_on") or []:
+            con.execute("DELETE FROM deps WHERE task_id=? AND depends_on=?", (task_id, tid(d)))
+        _event(con, task_id, r["plan_id"], "edited", ", ".join(k for k, v in f.items() if v is not None), actor=actor)
+        return task_dict(con, _task_row(con, task_id))
+
+
+def start_task(con, task_id, actor, session_id=None, force=False) -> dict:
+    task_id = tid(task_id)
+    with tx(con):
+        r = _task_row(con, task_id)
+        if _children(con, task_id):
+            raise TaskError(f"T{task_id} có task con — hãy start từng task con")
+        if r["status"] == "in_progress" and r["owner"] == actor:
+            return {"ok": True, "note": "đã đang làm", "task": task_dict(con, r)}
+        if r["status"] == "in_progress" and not force:
+            raise TaskError(f"T{task_id} đang do '{r['owner']}' làm (cập nhật {fmt_ts(r['last_event_at'])}). "
+                           "Chọn task khác (task_next) hoặc force=true nếu chắc phiên kia đã chết")
+        if r["status"] in CLOSED and not force:
+            raise TaskError(f"T{task_id} đã {r['status']} — dùng task_set_status để mở lại")
+        if r["status"] == "blocked" and not force:
+            raise TaskError(f"T{task_id} đang blocked: {r['blocked_reason']}")
+        ok, waiting = _deps_done(con, task_id)
+        if not ok and not force:
+            raise TaskError(f"T{task_id} chưa chạy được, còn chờ: {', '.join(waiting)}")
+        anc = [a for a in _ancestors(con, task_id) if a["status"] in ("blocked", "cancelled")]
+        if anc and not force:
+            raise TaskError(f"task cha T{anc[0]['id']} đang {anc[0]['status']}")
+        ts = now()
+        con.execute("UPDATE tasks SET status='in_progress', owner=?, session_id=COALESCE(?,session_id), "
+                    "started_at=COALESCE(started_at,?), finished_at=NULL, blocked_reason=NULL, updated_at=? "
+                    "WHERE id=?", (actor, session_id, ts, ts, task_id))
+        _event(con, task_id, r["plan_id"], "started", f"bắt đầu bởi {actor}" + (" (force)" if force else ""),
+               r["progress"], actor, session_id)
+        _rollup_parent(con, r["parent_id"], actor, session_id)
+        return {"ok": True, "task": task_dict(con, _task_row(con, task_id), detail=True)}
+
+
+def progress_task(con, task_id, message, percent=None, milestone=False, actor=None, session_id=None) -> dict:
+    task_id = tid(task_id)
+    if not message:
+        raise TaskError("message bắt buộc")
+    with tx(con):
+        r = _task_row(con, task_id)
+        if r["status"] != "in_progress":
+            raise TaskError(f"T{task_id} đang {r['status']} — gọi task_start trước khi báo tiến độ")
+        if percent is not None:
+            percent = max(0, min(99, int(percent)))
+            con.execute("UPDATE tasks SET progress=? WHERE id=?", (percent, task_id))
+        _event(con, task_id, r["plan_id"], "milestone" if milestone else "progress", message,
+               percent if percent is not None else r["progress"], actor or r["owner"], session_id)
+        _rollup_parent(con, r["parent_id"], actor, session_id)
+    return {"ok": True}
+
+
+def finish_task(con, task_id, status, summary, outputs=None, actor=None, session_id=None) -> dict:
+    """Kết thúc lượt làm: done | failed | blocked | paused."""
+    task_id = tid(task_id)
+    if status not in ("done", "failed", "blocked", "paused"):
+        raise TaskError("status phải là done | failed | blocked | paused")
+    if not summary or len(summary.strip()) < 5:
+        raise TaskError("summary bắt buộc: kết quả / lý do / bước tiếp theo")
+    with tx(con):
+        r = _task_row(con, task_id)
+        if status == "done":
+            open_kids = [f"T{k['id']}" for k in _children(con, task_id) if k["status"] not in CLOSED]
+            if open_kids:
+                raise TaskError(f"còn task con chưa xong: {', '.join(open_kids)}")
+        ts = now()
+        con.execute(
+            "UPDATE tasks SET status=?, summary=?, outputs=?, progress=CASE WHEN ?='done' THEN 100 ELSE progress END,"
+            " blocked_reason=CASE WHEN ?='blocked' THEN ? ELSE NULL END,"
+            " finished_at=CASE WHEN ? IN ('done','failed') THEN ? ELSE NULL END, updated_at=? WHERE id=?",
+            (status, summary, json.dumps(outputs or [], ensure_ascii=False), status, status, summary,
+             status, ts, ts, task_id))
+        _event(con, task_id, r["plan_id"], status, summary, 100 if status == "done" else r["progress"],
+               actor or r["owner"], session_id, {"outputs": outputs} if outputs else None)
+        _rollup_parent(con, r["parent_id"], actor, session_id)
+        unlocked = []
+        if status == "done":
+            for (dep_id,) in con.execute("SELECT task_id FROM deps WHERE depends_on=?", (task_id,)).fetchall():
+                d = _task_row(con, dep_id)
+                cand = [d] + [k for k in con.execute(
+                    "WITH RECURSIVE sub(id) AS (SELECT id FROM tasks WHERE parent_id=? "
+                    "UNION SELECT t.id FROM tasks t JOIN sub ON t.parent_id=sub.id) "
+                    "SELECT * FROM tasks WHERE id IN sub", (dep_id,))]
+                for x in cand:
+                    if x["status"] in ("todo", "paused") and not _children(con, x["id"]) \
+                            and _deps_done(con, x["id"])[0]:
+                        unlocked.append(f"T{x['id']} {x['title']}")
+    return {"ok": True, "unlocked": unlocked}
+
+
+def set_status(con, task_id, status, reason=None, actor=None) -> dict:
+    """Điều phối thủ công: reopen (todo), cancel, block, unblock, release (trả task về hàng chờ)."""
+    task_id = tid(task_id)
+    if status not in STATUSES:
+        raise TaskError(f"status ∈ {STATUSES}")
+    with tx(con):
+        r = _task_row(con, task_id)
+        ts = now()
+        owner = None if status in ("todo",) else r["owner"]
+        con.execute("UPDATE tasks SET status=?, owner=?, blocked_reason=?, updated_at=?, "
+                    "finished_at=CASE WHEN ? IN ('done','cancelled','failed') THEN ? ELSE NULL END,"
+                    "progress=CASE WHEN ?='done' THEN 100 ELSE progress END WHERE id=?",
+                    (status, owner, reason if status == "blocked" else None, ts, status, ts, status, task_id))
+        _event(con, task_id, r["plan_id"], "status", f"{r['status']} → {status}" + (f": {reason}" if reason else ""),
+               actor=actor)
+        _rollup_parent(con, r["parent_id"], actor)
+        return task_dict(con, _task_row(con, task_id))
+
+
+def note(con, task_id, message, actor=None) -> dict:
+    task_id = tid(task_id)
+    with tx(con):
+        r = _task_row(con, task_id)
+        _event(con, task_id, r["plan_id"], "note", message, actor=actor)
+    return {"ok": True}
+
+
+def get_task(con, task_id) -> dict:
+    return task_dict(con, _task_row(con, tid(task_id)), detail=True)
+
+
+def list_tasks(con, plan_id=None, status=None, repo=None, owner=None) -> list[dict]:
+    q, a = "SELECT * FROM tasks WHERE 1=1", []
+    if plan_id:
+        q += " AND plan_id=?"
+        a.append(pid(plan_id))
+    if status:
+        sts = [status] if isinstance(status, str) else list(status)
+        q += f" AND status IN ({','.join('?' * len(sts))})"
+        a += sts
+    if repo:
+        q += " AND repo=?"
+        a.append(repo)
+    if owner:
+        q += " AND owner=?"
+        a.append(owner)
+    return [task_dict(con, r) for r in con.execute(q + " ORDER BY plan_id, priority, id", a)]
+
+
+def _scope_overlap(a: list[str], b: list[str]) -> bool:
+    def norm(p):
+        return p.rstrip("/*").rstrip("/")
+    for x in a:
+        for y in b:
+            x2, y2 = norm(x), norm(y)
+            if x2 == y2 or x2.startswith(y2 + "/") or y2.startswith(x2 + "/"):
+                return True
+    return False
+
+
+def ready_tasks(con, plan_id=None, limit=10, repo=None) -> dict:
+    """Task lá sẵn sàng chạy: todo/paused, phụ thuộc xong, cha không bị chặn,
+    scope không đụng task đang chạy. Chọn tham lam thành 1 'đợt song song' không đụng scope nhau."""
+    q, a = "SELECT * FROM tasks WHERE status IN ('todo','paused')", []
+    if plan_id:
+        q += " AND plan_id=?"
+        a.append(pid(plan_id))
+    if repo:
+        q += " AND repo=?"
+        a.append(repo)
+    running = con.execute("SELECT id, scope FROM tasks WHERE status='in_progress'").fetchall()
+    run_scopes = [(r["id"], json.loads(r["scope"] or "[]")) for r in running]
+    ready, conflict = [], []
+    for r in con.execute(q + " ORDER BY priority, id", a).fetchall():
+        if _children(con, r["id"]):
+            continue
+        if not _deps_done(con, r["id"])[0]:
+            continue
+        if any(x["status"] in ("blocked", "cancelled") for x in _ancestors(con, r["id"])):
+            continue
+        sc = json.loads(r["scope"] or "[]")
+        hit = [f"T{i}" for i, s in run_scopes if _scope_overlap(sc, s)]
+        (conflict if hit else ready).append((r, sc, hit))
+    batch, used = [], []
+    for r, sc, _ in ready:
+        if any(_scope_overlap(sc, u) for u in used):
+            continue
+        batch.append(task_dict(con, r))
+        used.append(sc)
+        if len(batch) >= limit:
+            break
+    later = [f"T{r['id']}" for r, _, _ in ready if f"T{r['id']}" not in {b["id"] for b in batch}]
+    return {"parallel_batch": batch,
+            "ready_but_scope_overlap_in_batch": later,
+            "ready_but_conflict_running": [{"id": f"T{r['id']}", "conflicts_with": h} for r, _, h in conflict]}
+
+
+def waves(con, plan_id) -> list[list[str]]:
+    """Chia task lá chưa đóng thành các đợt theo độ sâu phụ thuộc (đợt cùng số = có thể song song)."""
+    plan_id = pid(plan_id)
+    rows = con.execute("SELECT * FROM tasks WHERE plan_id=?", (plan_id,)).fetchall()
+    level: dict[int, int] = {}
+
+    def lv(i, stack=()):
+        if i in level:
+            return level[i]
+        if i in stack:
+            return 0
+        kids = [k["id"] for k in _children(con, i)]
+        if kids:  # task cha xong khi task con cuối xong
+            level[i] = max(lv(k, stack + (i,)) for k in kids)
+            return level[i]
+        ds = _deps(con, i) + [d for a in _ancestors(con, i) for d in _deps(con, a["id"])]
+        level[i] = 1 + max((lv(d, stack + (i,)) for d in ds), default=-1)
+        return level[i]
+
+    for r in rows:
+        lv(r["id"])
+    out: dict[int, list[str]] = {}
+    for r in rows:
+        if r["status"] in CLOSED or _children(con, r["id"]):
+            continue
+        out.setdefault(level[r["id"]], []).append(f"T{r['id']}")
+    return [out[k] for k in sorted(out)]
+
+
+def list_plans(con, include_closed=False) -> list[dict]:
+    q = "SELECT * FROM plans" + ("" if include_closed else " WHERE status='active'") + " ORDER BY id DESC"
+    out = []
+    for p in con.execute(q):
+        cnt = dict(con.execute("SELECT status, COUNT(*) FROM tasks WHERE plan_id=? AND id NOT IN "
+                               "(SELECT DISTINCT parent_id FROM tasks WHERE parent_id IS NOT NULL) GROUP BY status",
+                               (p["id"],)).fetchall())
+        total = sum(cnt.values())
+        out.append({"id": f"P{p['id']}", "title": p["title"], "repo": p["repo"], "status": p["status"],
+                    "source": p["source"], "counts": cnt, "total": total,
+                    "pct_done": round(100 * cnt.get("done", 0) / total) if total else 0,
+                    "created": fmt_ts(p["created_at"])})
+    return out
+
+
+def set_plan_status(con, plan_id, status) -> dict:
+    with tx(con):
+        con.execute("UPDATE plans SET status=?, updated_at=? WHERE id=?", (status, now(), pid(plan_id)))
+        _event(con, None, pid(plan_id), "plan_status", status)
+    return {"ok": True}
+
+
+def report(con, plan_id=None) -> dict:
+    """Báo cáo cho người điều phối: số lượng, đang chạy (kèm stale), bị chặn, lỗi, sẵn sàng tiếp theo."""
+    tasks = list_tasks(con, plan_id)
+    leaves = [t for t in tasks if not t["has_children"]]
+    cnt: dict[str, int] = {}
+    for t in leaves:
+        cnt[t["status"]] = cnt.get(t["status"], 0) + 1
+    waiting = [t for t in leaves if t["status"] in ("todo", "paused") and t.get("waiting_on")]
+    nxt = ready_tasks(con, plan_id, limit=10)
+    attention = []
+    for t in leaves:
+        if t["stale"]:
+            attention.append(f"{t['id']} đang chạy nhưng im lặng từ {t['updated']} (owner {t['owner']})")
+        if t["status"] == "blocked":
+            attention.append(f"{t['id']} BLOCKED: {t['blocked_reason']}")
+        if t["status"] == "failed":
+            attention.append(f"{t['id']} FAILED — cần quyết: thử lại / sửa plan / huỷ")
+        if t["status"] == "paused":
+            attention.append(f"{t['id']} PAUSED (phiên trước dừng giữa chừng) — giao lại")
+    total = len(leaves)
+    return {
+        "plan": f"P{pid(plan_id)}" if plan_id else "ALL",
+        "total": total, "counts": cnt,
+        "pct_done": round(100 * cnt.get("done", 0) / total) if total else 0,
+        "in_progress": [{k: t[k] for k in ("id", "title", "owner", "progress", "updated", "stale")}
+                        for t in leaves if t["status"] == "in_progress"],
+        "attention": attention,
+        "next_parallel_batch": [f"{t['id']} {t['title']}" for t in nxt["parallel_batch"]],
+        "waiting_on_deps": len(waiting),
+        "waves": waves(con, plan_id) if plan_id else None,
+    }
+
+
+def recent_events(con, limit=50, plan_id=None, since_id=0) -> list[dict]:
+    q, a = "SELECT e.*, t.title FROM events e LEFT JOIN tasks t ON t.id=e.task_id WHERE e.id>?", [since_id]
+    if plan_id:
+        q += " AND e.plan_id=?"
+        a.append(pid(plan_id))
+    q += " ORDER BY e.ts DESC, e.id DESC LIMIT ?"
+    a.append(limit)
+    return [dict(id=e["id"], ts=fmt_ts(e["ts"]), task=f"T{e['task_id']}" if e["task_id"] else None,
+                 title=e["title"], plan=f"P{e['plan_id']}" if e["plan_id"] else None, kind=e["kind"],
+                 message=e["message"], progress=e["progress"], actor=e["actor"])
+            for e in con.execute(q, a)]
+
+
+# ───────────────────────── phiên (dùng bởi hook) ─────────────────────────
+
+def session_touch(con, session_id, cwd=None, repo=None, turn=False, status="active"):
+    ts = now()
+    with tx(con):
+        con.execute("INSERT INTO sessions(session_id,cwd,repo,started_at,last_seen,turn_started_at,status) "
+                    "VALUES(?,?,?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET last_seen=excluded.last_seen,"
+                    " cwd=COALESCE(excluded.cwd,cwd), repo=COALESCE(excluded.repo,repo), status=excluded.status,"
+                    " turn_started_at=CASE WHEN ? THEN excluded.turn_started_at ELSE turn_started_at END",
+                    (session_id, cwd, repo, ts, ts, ts if turn else None, status, 1 if turn else 0))
+
+
+def session_tasks(con, session_id, status=("in_progress",)) -> list[sqlite3.Row]:
+    return con.execute(f"SELECT * FROM tasks WHERE session_id=? AND status IN ({','.join('?' * len(status))})",
+                       (session_id, *status)).fetchall()
+
+
+def bind_session(con, task_id, session_id):
+    with tx(con):
+        con.execute("UPDATE tasks SET session_id=? WHERE id=?", (session_id, tid(task_id)))
+        con.execute("UPDATE events SET session_id=? WHERE task_id=? AND session_id IS NULL "
+                    "AND id=(SELECT MAX(id) FROM events WHERE task_id=?)", (session_id, tid(task_id), tid(task_id)))
+
+
+def list_sessions(con, hours=24) -> list[dict]:
+    out = []
+    for s in con.execute("SELECT * FROM sessions WHERE last_seen>? ORDER BY last_seen DESC", (now() - hours * 3600,)):
+        ts_ = [f"T{r['id']}" for r in session_tasks(con, s["session_id"])]
+        out.append(dict(session=s["session_id"][:8], repo=s["repo"], cwd=s["cwd"], status=s["status"],
+                        last_seen=fmt_ts(s["last_seen"]), tasks=ts_))
+    return out
+
+
+# ───────────────────────── tổng quan (dashboard) ─────────────────────────
+
+def _classify(con, r) -> str:
+    """Trạng thái hiển thị: done | in_progress | ready | waiting | paused | blocked | failed | cancelled."""
+    st = r["status"]
+    if st in ("todo", "paused"):
+        ok, _ = _deps_done(con, r["id"])
+        if not ok:
+            return "waiting"
+        return "ready" if st == "todo" else "paused"
+    return st
+
+
+def _day(ts: float) -> str:
+    return datetime.fromtimestamp(ts, TZ).strftime("%Y-%m-%d")
+
+
+def overview(con, plan_id=None, days=14) -> dict:
+    """Số liệu tổng quan: KPI, năng suất theo ngày, burn-up, phân bổ theo plan/project, task chạy lâu."""
+    q = ("SELECT t.*, p.title AS plan_title, p.status AS plan_status FROM tasks t JOIN plans p ON p.id=t.plan_id "
+         "WHERE t.id NOT IN (SELECT DISTINCT parent_id FROM tasks WHERE parent_id IS NOT NULL)")
+    a: list = []
+    if plan_id:
+        q += " AND t.plan_id=?"
+        a.append(pid(plan_id))
+    else:
+        q += " AND p.status='active'"
+    rows = con.execute(q, a).fetchall()
+    ts_now = now()
+    today = _day(ts_now)
+    stale = load_config()["stale_minutes"] * 60
+    cls = {r["id"]: _classify(con, r) for r in rows}
+    live = [r for r in rows if cls[r["id"]] != "cancelled"]
+
+    def counts(rs):
+        c: dict[str, int] = {}
+        for r in rs:
+            c[cls[r["id"]]] = c.get(cls[r["id"]], 0) + 1
+        return c
+
+    total = len(live)
+    c_all = counts(live)
+    cycle = sorted((r["finished_at"] - r["started_at"]) / 3600 for r in live
+                   if r["status"] == "done" and r["started_at"] and r["finished_at"])
+
+    def pct(xs, p):
+        return round(xs[min(len(xs) - 1, int(p * len(xs)))], 1) if xs else None
+
+    kpi = {
+        "total": total, "done": c_all.get("done", 0),
+        "pct_done": round(100 * c_all.get("done", 0) / total) if total else 0,
+        "in_progress": c_all.get("in_progress", 0), "ready": c_all.get("ready", 0),
+        "waiting": c_all.get("waiting", 0),
+        "blocked_failed": c_all.get("blocked", 0) + c_all.get("failed", 0), "paused": c_all.get("paused", 0),
+        "stale": sum(1 for r in live if r["status"] == "in_progress"
+                     and ts_now - (r["last_event_at"] or r["updated_at"] or 0) > stale),
+        "done_today": sum(1 for r in live if r["status"] == "done" and r["finished_at"]
+                          and _day(r["finished_at"]) == today),
+        "cycle_median_h": pct(cycle, 0.5), "cycle_p90_h": pct(cycle, 0.9),
+    }
+
+    ids = [r["id"] for r in rows]
+    ev = con.execute(f"SELECT task_id, kind, ts FROM events WHERE kind IN ('done','started') AND ts>? "
+                     f"AND task_id IN ({','.join('?' * len(ids)) or 'NULL'})",
+                     (ts_now - days * 86400, *ids)).fetchall()
+    day_list = [_day(ts_now - i * 86400) for i in range(days - 1, -1, -1)]
+    thr = {d: {"done": set(), "started": set()} for d in day_list}
+    for e in ev:
+        d = _day(e["ts"])
+        if d in thr:
+            thr[d][e["kind"]].add(e["task_id"])
+    throughput = [{"day": d, "done": len(thr[d]["done"]), "started": len(thr[d]["started"])} for d in day_list]
+
+    burn = []
+    for i in range(days * 2 - 1, -1, -1):
+        end = datetime.fromtimestamp(ts_now - i * 86400, TZ).replace(hour=23, minute=59, second=59).timestamp()
+        burn.append({"day": _day(end),
+                     "scope": sum(1 for r in live if (r["created_at"] or 0) <= end),
+                     "done": sum(1 for r in live if r["status"] == "done" and (r["finished_at"] or 9e12) <= end)})
+    while len(burn) > 7 and burn[0]["scope"] == 0:  # bỏ đoạn đầu chưa có task
+        burn.pop(0)
+
+    by_plan: dict = {}
+    by_repo: dict = {}
+    for r in live:
+        k = f"P{r['plan_id']}"
+        by_plan.setdefault(k, {"id": k, "title": r["plan_title"], "rows": []})["rows"].append(r)
+        by_repo.setdefault(r["repo"] or "-", []).append(r)
+    plans = [{"id": v["id"], "title": v["title"], "counts": counts(v["rows"]), "total": len(v["rows"])}
+             for v in by_plan.values()]
+    repos = [{"id": k, "title": k, "counts": counts(v), "total": len(v)} for k, v in by_repo.items()]
+
+    running = sorted((r for r in live if r["status"] == "in_progress"), key=lambda r: r["started_at"] or ts_now)
+    longest = [{"id": f"T{r['id']}", "title": r["title"], "owner": r["owner"], "progress": r["progress"],
+                "hours": round((ts_now - (r["started_at"] or ts_now)) / 3600, 1),
+                "silent_min": round((ts_now - (r["last_event_at"] or ts_now)) / 60)} for r in running[:8]]
+    owners: dict[str, int] = {}
+    for r in running:
+        owners[r["owner"] or "-"] = owners.get(r["owner"] or "-", 0) + 1
+
+    return {"kpi": kpi, "status_counts": c_all, "throughput": throughput, "burnup": burn,
+            "by_plan": sorted(plans, key=lambda x: x["id"]), "by_repo": sorted(repos, key=lambda x: -x["total"]),
+            "longest_running": longest, "owners": owners,
+            "attention": report(con, plan_id)["attention"]}

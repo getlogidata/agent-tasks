@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>agent_tasks</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2433;--mut:#6b7385;--line:#e3e6ec;--blue:#2f6fec;--green:#1f9d55;
+--amber:#c47f00;--red:#d64545;--violet:#7c4dcc;--gray:#8a93a6}
+*{box-sizing:border-box}body{margin:0;font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;gap:12px;align-items:center;padding:10px 16px;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+header h1{font-size:15px;margin:0 8px 0 0}select,button,input,textarea{font:inherit}
+select{max-width:340px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:#fff}
+.kpis{display:flex;gap:14px;margin-left:auto;color:var(--mut)}.kpis b{color:var(--ink);font-size:14px}
+main{display:grid;grid-template-columns:1fr 320px;gap:14px;padding:14px 16px}
+.board{display:grid;grid-template-columns:repeat(5,minmax(170px,1fr));gap:10px;align-items:start}
+.col{background:#eef0f4;border-radius:8px;padding:8px;min-height:120px}
+.col h3{margin:2px 4px 8px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);display:flex;justify-content:space-between}
+.card{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--gray);border-radius:6px;padding:7px 9px;margin-bottom:7px;cursor:pointer}
+.card:hover{border-color:#c5cad6}.card .id{color:var(--mut);font-size:11px;font-variant-numeric:tabular-nums}
+.card .t{font-weight:600;margin:1px 0 3px}.card .m{color:var(--mut);font-size:11px}
+.s-in_progress{border-left-color:var(--blue)}.s-done{border-left-color:var(--green);opacity:.75}.s-blocked{border-left-color:var(--amber)}
+.s-failed{border-left-color:var(--red)}.s-paused{border-left-color:var(--violet)}.s-ready{border-left-color:#5aa0ff}
+.bar{height:4px;background:var(--line);border-radius:2px;margin-top:5px;overflow:hidden}.bar i{display:block;height:100%;background:var(--blue)}
+.tag{display:inline-block;padding:0 6px;border-radius:9px;font-size:10.5px;background:#eef0f4;color:var(--mut);margin-right:3px}
+.tag.warn{background:#fff1d6;color:#8a5a00}.tag.err{background:#fde3e3;color:#a12d2d}
+aside section{background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:12px}
+aside h2,.panel h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);margin:0 0 8px}
+.att li{margin-bottom:4px}.att{padding-left:16px;margin:0}
+.ev{border-bottom:1px dashed var(--line);padding:4px 0;font-size:12px}.ev .k{font-weight:600}.ev .ts{color:var(--mut);font-size:11px}
+.waves{display:flex;gap:6px;flex-wrap:wrap}.wave{background:#eef0f4;border-radius:6px;padding:4px 7px;font-size:11.5px}
+.plans{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.plan{background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:200px;cursor:pointer}
+.plan.on{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+.panel{position:fixed;right:0;top:0;bottom:0;width:480px;background:#fff;border-left:1px solid var(--line);box-shadow:-6px 0 20px #0001;padding:16px;overflow:auto;display:none;z-index:9}
+.panel.open{display:block}.panel .x{float:right;cursor:pointer;border:0;background:none;font-size:18px}
+.panel pre{white-space:pre-wrap;background:#f6f7f9;padding:8px;border-radius:6px;font:12px/1.4 ui-monospace,monospace}
+.actions{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.actions button{padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer}
+.actions button:hover{background:#f0f3f8}.muted{color:var(--mut)}
+
+.tabs{display:flex;gap:2px;background:#eef0f4;border-radius:7px;padding:2px}
+.tabs button{border:0;background:none;padding:4px 12px;border-radius:5px;cursor:pointer;color:var(--mut)}
+.tabs button.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px #0001}
+#ovView{padding:14px 16px;display:none}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.tile{background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.tile .l{color:var(--mut);font-size:12px}.tile .v{font-size:24px;font-weight:650;font-variant-numeric:tabular-nums;margin-top:2px}
+.tile .s{color:var(--mut);font-size:11.5px;margin-top:2px}.tile.hero .v{font-size:30px}
+.tile .ico{font-weight:700;margin-right:4px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px}
+@media(max-width:1000px){.grid2{grid-template-columns:1fr}}
+.chart{background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.chart h2{font-size:13px;margin:0 0 2px;color:var(--ink);text-transform:none;letter-spacing:0}
+.chart .sub{color:var(--mut);font-size:11.5px;margin-bottom:8px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;color:var(--mut);margin:4px 0 8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.chart svg{width:100%;height:auto;display:block;overflow:visible}
+.chart svg text{font:11px system-ui,sans-serif;fill:var(--mut)}
+.chart svg .lbl{fill:var(--ink);font-weight:600}
+.chart details{margin-top:6px;font-size:11.5px;color:var(--mut)}
+.chart table,.ovt{border-collapse:collapse;width:100%;font-size:12px}
+.chart td,.chart th,.ovt td,.ovt th{border-bottom:1px solid var(--line);padding:3px 6px;text-align:left}
+.chart td.n,.ovt td.n{text-align:right;font-variant-numeric:tabular-nums}
+#tip{position:fixed;pointer-events:none;background:#1d2433;color:#fff;font-size:12px;padding:6px 8px;border-radius:6px;display:none;z-index:20;max-width:260px;line-height:1.4}
+.empty{color:var(--mut);padding:24px 0;text-align:center}
+#logView{padding:14px 16px;display:none}
+.logbar{display:flex;gap:10px;align-items:center;margin-bottom:10px}
+.logbar input{flex:0 1 360px;padding:4px 8px;border:1px solid var(--line);border-radius:6px}
+.logt{background:#fff;border:1px solid var(--line);border-radius:8px}.logt tr:hover td{background:#f8f9fb}
+.logt td{vertical-align:top}.logt tr.day td{background:#eef0f4;font-weight:600;color:var(--mut);font-size:11.5px}
+.tag.ok{background:#dcf3e1;color:#1d6b2f}.tag.blue{background:#e1ecfd;color:#1d4f9e}
+</style>
+</head>
+<body>
+<header>
+  <h1>agent_tasks</h1>
+  <div class="tabs"><button id="tabOv" onclick="setTab('ov')">Tổng quan</button><button id="tabBoard" onclick="setTab('board')">Bảng task</button><button id="tabLog" onclick="setTab('log')">Nhật ký</button></div>
+  <select id="plan"></select>
+  <label class="muted" id="showDoneL"><input type="checkbox" id="showDone"> hiện task xong</label>
+  <div class="kpis" id="kpis"></div>
+</header>
+<section id="ovView">
+  <div class="tiles" id="tiles"></div>
+  <div class="chart" style="margin-bottom:14px"><h2>Phân bổ trạng thái</h2><div class="sub" id="stSub"></div><div class="legend" id="stLeg"></div><div id="stBar"></div></div>
+  <div class="grid2">
+    <div class="chart"><h2>Burn-up: xong so với tổng phạm vi</h2><div class="sub">Số task lá luỹ kế theo ngày</div><div class="legend" id="buLeg"></div><div id="buChart"></div><details><summary>Bảng số liệu</summary><div id="buTbl"></div></details></div>
+    <div class="chart"><h2>Task xong mỗi ngày</h2><div class="sub" id="thSub">14 ngày gần nhất</div><div id="thChart"></div><details><summary>Bảng số liệu</summary><div id="thTbl"></div></details></div>
+  </div>
+  <div class="grid2">
+    <div class="chart"><h2>Theo plan</h2><div class="sub">Số task lá theo trạng thái</div><div id="byPlan"></div></div>
+    <div class="chart"><h2>Theo project</h2><div class="sub">Số task lá theo trạng thái</div><div id="byRepo"></div></div>
+  </div>
+  <div class="grid2">
+    <div class="chart"><h2>Cần quyết</h2><div class="sub">Bị chặn, lỗi, tạm dừng, im lặng quá lâu</div><ul class="att" id="ovAtt"></ul></div>
+    <div class="chart"><h2>Đang chạy lâu nhất</h2><div class="sub" id="ownSub"></div><div id="ovLong"></div></div>
+  </div>
+</section>
+<section id="logView">
+  <div class="logbar">
+    <select id="logKind"><option value="key">Mốc quan trọng</option><option value="all">Tất cả</option><option value="prog">Tiến độ</option><option value="end">Kết thúc / chặn / lỗi</option><option value="note">Ghi chú / điều phối</option></select>
+    <input id="logQ" placeholder="Lọc theo task, nội dung, người làm…">
+    <span class="muted" id="logCnt"></span>
+  </div>
+  <table class="ovt logt" id="logTbl"></table>
+</section>
+<div id="tip"></div>
+<main id="boardView">
+  <div>
+    <div class="plans" id="plans"></div>
+    <div id="wavesBox" style="margin-bottom:10px"></div>
+    <div class="board" id="board"></div>
+  </div>
+  <aside>
+    <section><h2>Cần chú ý</h2><ul class="att" id="att"></ul></section>
+    <section><h2>Phiên Claude (24h)</h2><div id="sessions"></div></section>
+      </aside>
+</main>
+<div class="panel" id="panel"></div>
+<script>
+const $=s=>document.querySelector(s);const esc=s=>(s??'').toString().replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let plan=new URLSearchParams(location.search).get('plan')||'',openTask=null;
+const COLS=[['wait','Chờ phụ thuộc'],['ready','Sẵn sàng'],['in_progress','Đang chạy'],['attn','Chặn / Lỗi / Tạm dừng'],['done','Xong']];
+function colOf(t){if(t.status==='in_progress')return'in_progress';if(['blocked','failed','paused'].includes(t.status))return t.status==='paused'&&t.ready?'ready':'attn';
+ if(t.status==='done'||t.status==='cancelled')return'done';return t.waiting_on&&t.waiting_on.length?'wait':'ready'}
+function card(t){const cls=t.status==='todo'&&t.ready?'s-ready':'s-'+t.status;
+ const tags=[];if(t.parent_id)tags.push(`<span class=tag>⊂ ${t.parent_id}</span>`);if(t.priority==1)tags.push('<span class="tag warn">ưu tiên</span>');
+ if(t.stale)tags.push('<span class="tag err">im lặng</span>');if(t.status==='cancelled')tags.push('<span class=tag>huỷ</span>');
+ if(t.status==='todo'&&!t.ready&&!(t.waiting_on||[]).length)tags.push('<span class="tag warn">đụng scope</span>');
+ const sub=t.status==='in_progress'?`${esc(t.owner||'')} · ${t.updated||''}`:t.waiting_on&&t.waiting_on.length?'chờ '+t.waiting_on.join(', '):t.blocked_reason?esc(t.blocked_reason).slice(0,90):(t.updated||'');
+ return `<div class="card ${cls}" onclick="openT('${t.id}')"><div class=id>${t.id}${t.key?' · '+esc(t.key):''} ${tags.join('')}</div>
+ <div class=t>${esc(t.title)}</div><div class=m>${sub}</div>${t.status==='in_progress'?`<div class=bar><i style="width:${t.progress}%"></i></div>`:''}</div>`}
+async function load(){const r=await fetch('/api/state'+(plan?'?plan='+plan:''));const d=await r.json();
+ $('#plan').innerHTML='<option value="">— tất cả task đang mở —</option>'+d.plans.map(p=>`<option value="${p.id}" ${p.id===plan?'selected':''}>${p.id} ${esc(p.title)} (${p.pct_done}%)</option>`).join('');
+ $('#plans').innerHTML=d.plans.filter(p=>p.status==='active').map(p=>`<div class="plan ${p.id===plan?'on':''}" onclick="setPlan('${p.id}')"><b>${p.id}</b> ${esc(p.title)}<div class=muted>${p.repo||''} · ${p.counts.done||0}/${p.total} xong · ${p.counts.in_progress||0} chạy</div><div class=bar><i style="width:${p.pct_done}%;background:var(--green)"></i></div></div>`).join('');
+ const R=d.report,c=R.counts;$('#kpis').innerHTML=`<span><b>${R.total}</b> task</span><span><b>${c.in_progress||0}</b> chạy</span><span><b>${(c.blocked||0)+(c.failed||0)}</b> chặn/lỗi</span><span><b>${R.pct_done}%</b> xong</span>`;
+ $('#wavesBox').innerHTML=R.waves&&R.waves.length?'<span class=muted>Đợt song song còn lại: </span><span class=waves>'+R.waves.map((w,i)=>`<span class=wave>#${i+1}: ${w.join(' ')}</span>`).join('')+'</span>':'';
+ const show=$('#showDone').checked,leaves=d.tasks.filter(t=>!t.has_children&&(show||!['done','cancelled'].includes(t.status)));
+ $('#board').innerHTML=COLS.map(([k,n])=>{const ts=leaves.filter(t=>colOf(t)===k);return `<div class=col><h3>${n}<span>${ts.length}</span></h3>${ts.map(card).join('')}</div>`}).join('');
+ $('#att').innerHTML=(R.attention.length?R.attention:['Không có']).map(a=>`<li>${esc(a)}</li>`).join('')+(R.next_parallel_batch.length?`<li><b>Giao tiếp:</b> ${esc(R.next_parallel_batch.join('; '))}</li>`:'');
+ $('#sessions').innerHTML=d.sessions.map(s=>`<div class=ev><span class=k>${s.session}</span> ${esc(s.repo||'')} <span class=tag>${s.status}</span> ${s.tasks.join(' ')}<div class=ts>${s.last_seen}</div></div>`).join('')||'<span class=muted>Chưa có</span>';
+
+ if(openTask&&!($('#nt')&&$('#nt').value))renderT(openTask)}
+function setPlan(p){plan=p===plan?'':p;history.replaceState(null,'',plan?'?plan='+plan:'/');refresh()}
+async function openT(id){openTask=id;renderT(id,true)}
+async function renderT(id){const t=await (await fetch('/api/task/'+id)).json();const P=$('#panel');P.classList.add('open');
+ P.innerHTML=`<button class=x onclick="closeP()">×</button><h2>${t.id} · ${t.status} · ${t.progress}%</h2><h3 style="margin:4px 0">${esc(t.title)}</h3>
+ <div class=muted>${t.plan_id||''} ${t.parent_id?'· cha '+t.parent_id:''} · owner ${esc(t.owner||'-')} · ưu tiên ${t.priority}</div>
+ <p class=muted>Bắt đầu ${t.started||'-'} · Xong ${t.finished||'-'}</p>
+ ${t.description?`<h2>Mô tả</h2><pre>${esc(t.description)}</pre>`:''}${t.acceptance?`<h2>Tiêu chí xong</h2><pre>${esc(t.acceptance)}</pre>`:''}
+ <p><b>Phụ thuộc:</b> ${t.depends_on.join(', ')||'—'} &nbsp; <b>Mở khoá:</b> ${t.dependents.join(', ')||'—'}<br><b>Scope:</b> ${esc(t.scope.join(', '))||'—'}</p>
+ ${t.children.length?`<h2>Task con</h2>${t.children.map(card).join('')}`:''}
+ ${t.summary?`<h2>Kết quả / lý do</h2><pre>${esc(t.summary)}</pre>`:''}${t.outputs.length?`<p><b>Output:</b> ${esc(t.outputs.join(', '))}</p>`:''}
+ <div class=actions><button onclick="act('${t.id}','todo')">Trả về hàng chờ</button><button onclick="act('${t.id}','blocked',1)">Chặn…</button>
+ <button onclick="act('${t.id}','cancelled',1)">Huỷ…</button><button onclick="act('${t.id}','done',1)">Đánh dấu xong…</button>
+ <button onclick="pri('${t.id}',${t.priority==1?2:1})">${t.priority==1?'Bỏ ưu tiên':'Ưu tiên'}</button></div>
+ <div class=actions><input id=nt placeholder="Ghi chú / chỉ đạo cho task" style="flex:1;padding:4px 8px;border:1px solid var(--line);border-radius:6px"><button onclick="noteT('${t.id}')">Ghi</button></div>
+ <h2>Nhật ký</h2>${t.events.map(e=>`<div class=ev><span class=ts>${e.ts}</span> <span class=tag>${e.kind}</span>${e.progress!=null?' '+e.progress+'%':''} ${esc(e.message||'')}<div class=ts>${esc(e.actor||'')}</div></div>`).join('')}`}
+function closeP(){openTask=null;$('#panel').classList.remove('open')}
+async function post(u,b){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});const j=await r.json();if(!r.ok)console.log(j.error);load()}
+function act(id,st,ask){let reason=null;if(ask){const el=$('#nt');reason=el.value||null;if(st==='blocked'&&!reason){el.placeholder='Nhập lý do chặn vào đây rồi bấm lại';el.focus();return}}post(`/api/task/${id}/status`,{status:st,reason})}
+function pri(id,p){post(`/api/task/${id}/priority`,{priority:p})}
+function noteT(id){const v=$('#nt').value.trim();if(v)post(`/api/task/${id}/note`,{message:v})}
+
+/* ───────── Tổng quan ───────── */
+// Màu trạng thái: thứ tự đã kiểm bằng validate_palette (CVD + mắt thường đạt cho các cặp kề nhau)
+const ST=[['done','Xong','#0aac23'],['in_progress','Đang chạy','#257de0'],['ready','Sẵn sàng','#84b9f3'],
+ ['paused','Tạm dừng','#f18a59'],['failed','Lỗi','#dc3c3d'],['blocked','Bị chặn','#fbb315'],['waiting','Chờ phụ thuộc','#c4cad6']];
+let tab=new URLSearchParams(location.search).get('tab')||localStorage.getItem('ahTab')||'ov';
+function setTab(t){if(!['ov','board','log'].includes(t))t='ov';tab=t;localStorage.setItem('ahTab',t);
+ $('#ovView').style.display=t==='ov'?'block':'none';$('#boardView').style.display=t==='board'?'grid':'none';
+ $('#logView').style.display=t==='log'?'block':'none';$('#showDoneL').style.display=t==='board'?'':'none';
+ $('#tabOv').classList.toggle('on',t==='ov');$('#tabBoard').classList.toggle('on',t==='board');$('#tabLog').classList.toggle('on',t==='log');refresh()}
+/* ───────── Nhật ký ───────── */
+const KIND={created:'tạo',started:'bắt đầu',progress:'tiến độ',milestone:'mốc',done:'xong',failed:'lỗi',blocked:'bị chặn',
+ paused:'tạm dừng',status:'đổi trạng thái',note:'ghi chú',edited:'sửa',rollup:'tổng hợp',plan_created:'tạo plan',plan_status:'plan'};
+const KGRP={key:['started','milestone','done','failed','blocked','paused','status','note','plan_created'],prog:['progress','milestone'],
+ end:['done','failed','blocked','paused'],note:['note','status','edited','plan_status']};
+const KCLS={done:'ok',failed:'err',blocked:'warn',paused:'warn',milestone:'blue',started:'blue'};
+let logData=[];
+async function loadLog(){logData=await (await fetch('/api/events?limit=500'+(plan?'&plan='+plan:''))).json();renderLog()}
+function renderLog(){const k=$('#logKind').value,q=$('#logQ').value.trim().toLowerCase();
+ const rows=logData.filter(e=>(k==='all'||KGRP[k].includes(e.kind))&&(!q||[e.task,e.title,e.message,e.actor,e.plan].join(' ').toLowerCase().includes(q)));
+ $('#logCnt').textContent=`${rows.length} / ${logData.length} sự kiện gần nhất`;
+ let day='';$('#logTbl').innerHTML='<tr><th style="width:60px">Giờ</th><th style="width:260px">Task</th><th style="width:110px">Loại</th><th>Nội dung</th><th style="width:110px">Người</th></tr>'+
+  (rows.map(e=>{const d=(e.ts||'').slice(0,10);const head=d!==day?(day=d,`<tr class=day><td colspan=5>${d}</td></tr>`):'';
+   return head+`<tr${e.task?` style="cursor:pointer" onclick="openT('${e.task}')"`:''}><td class=muted>${(e.ts||'').slice(11)}</td>
+   <td><b>${e.task||e.plan||''}</b> ${esc(e.title||'')}</td><td><span class="tag ${KCLS[e.kind]||''}">${KIND[e.kind]||e.kind}</span>${e.progress!=null&&['progress','milestone'].includes(e.kind)?' '+e.progress+'%':''}</td>
+   <td>${esc(e.message||'')}</td><td class=muted>${esc(e.actor||'')}</td></tr>`}).join('')||'<tr><td colspan=5 class=empty>Không có sự kiện</td></tr>')}
+$('#logKind').onchange=renderLog;$('#logQ').oninput=renderLog;
+const tip=$('#tip');function showTip(e,h){tip.innerHTML=h;tip.style.display='block';
+ const x=Math.min(e.clientX+12,innerWidth-tip.offsetWidth-8),y=e.clientY+14+tip.offsetHeight>innerHeight?e.clientY-tip.offsetHeight-10:e.clientY+14;
+ tip.style.left=x+'px';tip.style.top=y+'px'}
+function hideTip(){tip.style.display='none'}
+document.addEventListener('mouseover',e=>{const el=e.target.closest('[data-tip]');if(!el)return;showTip(e,el.dataset.tip)});
+document.addEventListener('mousemove',e=>{const el=e.target.closest('[data-tip]');if(el)showTip(e,el.dataset.tip);else if(!e.target.closest('.xhair'))hideTip()});
+const legend=keys=>keys.map(([k,n,c])=>`<span><i style="background:${c}"></i>${n}</span>`).join('');
+const dd=d=>d.slice(8,10)+'/'+d.slice(5,7);
+// trục y: 4 khoảng, bước tròn (1/2/2.5/5 ×10^k), giá trị nguyên
+const niceAxis=v=>{v=Math.max(1,v);if(v<=4)return{max:v,n:v};const raw=v/4,p=Math.pow(10,Math.floor(Math.log10(raw)));
+ const step=[1,2,2.5,5,10].map(m=>m*p).find(x=>x>=raw&&Number.isInteger(x))||Math.ceil(raw);return{max:step*Math.ceil(v/step),n:Math.ceil(v/step)}};
+
+function tile(l,v,s,cls,ico){return `<div class="tile ${cls||''}"><div class=l>${ico?`<span class=ico>${ico}</span>`:''}${l}</div><div class=v>${v}</div>${s?`<div class=s>${s}</div>`:''}</div>`}
+
+// Thanh xếp chồng ngang (1 dòng): khe 2px giữa các đoạn, hai đầu bo 4px qua clipPath
+let clipN=0;
+function stackRow(counts,total,w,h,y,label){const segs=ST.filter(([k])=>counts[k]);const gap=2,avail=w-gap*(segs.length-1);
+ const id='cp'+(++clipN);let x=0,out=`<clipPath id="${id}"><rect x="0" y="${y}" width="${w}" height="${h}" rx="4"/></clipPath><g clip-path="url(#${id})">`;
+ segs.forEach(([k,n,c])=>{const sw=Math.max(2,avail*counts[k]/total);
+  out+=`<rect x="${x}" y="${y}" width="${sw}" height="${h}" fill="${c}" data-tip="${label?label+' · ':''}<b>${n}</b>: ${counts[k]} (${Math.round(100*counts[k]/total)}%)"/>`;x+=sw+gap});
+ return out+'</g>'}
+
+function stBar(d){const c=d.status_counts,t=Object.values(c).reduce((a,b)=>a+b,0);
+ $('#stLeg').innerHTML=legend(ST.filter(([k])=>c[k]).map(([k,n,col])=>[k,`${n} ${c[k]}`,col]));
+ $('#stSub').textContent=t?`${t} task lá · ${d.kpi.pct_done}% xong`:'';
+ if(!t){$('#stBar').innerHTML='<div class=empty>Chưa có task</div>';return}
+ $('#stBar').innerHTML=`<svg viewBox="0 0 1000 26" preserveAspectRatio="none" style="height:26px">${stackRow(c,t,1000,26,0)}</svg>`}
+
+function hbars(el,items){if(!items.length){el.innerHTML='<div class=empty>Chưa có dữ liệu</div>';return}
+ const max=Math.max(...items.map(i=>i.total)),W=560,lw=170,bh=16,rowh=30;let svg='';
+ items.forEach((it,i)=>{const y=i*rowh+4,w=(W-lw-40)*it.total/max;const lab=it.id===it.title?it.title:it.id+' '+it.title,name=lab.length>22?lab.slice(0,21)+'…':lab;
+  const done=it.counts.done||0;
+  svg+=`<text x="0" y="${y+12}" class=lbl data-tip="${esc(it.id)} ${esc(it.title)}">${esc(name)}</text>`;
+  svg+=`<g transform="translate(${lw},0)">${stackRow(it.counts,it.total,w,bh,y,esc(it.title))}</g>`;
+  svg+=`<text x="${lw+w+6}" y="${y+12}">${done}/${it.total}</text>`});
+ el.innerHTML=`<div class=legend>${legend(ST)}</div><svg viewBox="0 0 ${W} ${items.length*rowh}">${svg}</svg>`}
+
+function lineChart(d){const pts=d.burnup;if(!pts.length||!pts[pts.length-1].scope){$('#buChart').innerHTML='<div class=empty>Chưa có task</div>';$('#buLeg').innerHTML='';return}
+ const W=560,H=210,L=34,R=118,T=10,B=24,iw=W-L-R,ih=H-T-B,ax=niceAxis(Math.max(...pts.map(p=>p.scope))),max=ax.max;
+ const X=i=>L+(pts.length===1?iw/2:iw*i/(pts.length-1)),Y=v=>T+ih-ih*v/max;
+ const S=[['scope','Tổng phạm vi','#8a93a6'],['done','Xong','#257de0']];$('#buLeg').innerHTML=legend(S);
+ let g='';for(let k=0;k<=ax.n;k++){const v=max*k/ax.n,y=Y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="#eceef2"/><text x="${L-6}" y="${y+4}" text-anchor="end">${Math.round(v)}</text>`}
+ const step=Math.ceil(pts.length/7);pts.forEach((p,i)=>{if((i%step===0&&pts.length-1-i>=step/2)||i===pts.length-1)g+=`<text x="${X(i)}" y="${H-6}" text-anchor="middle">${dd(p.day)}</text>`});
+ S.forEach(([k,n,c])=>{g+=`<polyline fill="none" stroke="${c}" stroke-width="2" stroke-linejoin="round" ${k==='scope'?'stroke-dasharray="5 4"':''} points="${pts.map((p,i)=>X(i)+','+Y(p[k])).join(' ')}"/>`;
+  const last=pts[pts.length-1];g+=`<circle cx="${X(pts.length-1)}" cy="${Y(last[k])}" r="4" fill="${c}" stroke="#fff" stroke-width="2"/><text x="${X(pts.length-1)+8}" y="${Y(last[k])+(k==='done'&&last.scope-last.done<max*.08?12:4)}" class=lbl>${n} ${last[k]}</text>`});
+ g+=`<line id=xh x1="0" x2="0" y1="${T}" y2="${T+ih}" stroke="#9aa3b5" stroke-dasharray="3 3" style="display:none"/>`;
+ g+=`<rect class=xhair x="${L}" y="${T}" width="${iw}" height="${ih}" fill="transparent"/>`;
+ $('#buChart').innerHTML=`<svg viewBox="0 0 ${W} ${H}">${g}</svg>`;
+ const svg=$('#buChart svg'),xh=svg.querySelector('#xh'),ov=svg.querySelector('.xhair');
+ ov.onmousemove=e=>{const b=svg.getBoundingClientRect(),sx=(e.clientX-b.left)*W/b.width;const i=Math.max(0,Math.min(pts.length-1,Math.round((sx-L)/iw*(pts.length-1))));
+  const p=pts[i];xh.setAttribute('x1',X(i));xh.setAttribute('x2',X(i));xh.style.display='';
+  showTip(e,`<b>${dd(p.day)}</b><br>Xong: ${p.done}<br>Tổng phạm vi: ${p.scope}<br>Còn lại: ${p.scope-p.done}`)};
+ ov.onmouseleave=()=>{xh.style.display='none';hideTip()};
+ $('#buTbl').innerHTML='<table><tr><th>Ngày</th><th>Xong</th><th>Phạm vi</th></tr>'+pts.slice().reverse().map(p=>`<tr><td>${p.day}</td><td class=n>${p.done}</td><td class=n>${p.scope}</td></tr>`).join('')+'</table>'}
+
+function barChart(d){const pts=d.throughput,W=560,H=190,L=30,R=8,T=14,B=24,iw=W-L-R,ih=H-T-B;
+ const tot=pts.reduce((a,p)=>a+p.done,0),ax=niceAxis(Math.max(...pts.map(p=>p.done))),max=ax.max;
+ $('#thSub').textContent=`${pts.length} ngày gần nhất · ${tot} task xong · TB ${(tot/pts.length).toFixed(1)}/ngày`;
+ const bw=iw/pts.length,Y=v=>T+ih-ih*v/max;let g='';
+ for(let k=0;k<=ax.n;k++){const v=max*k/ax.n,y=Y(v);g+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="#eceef2"/><text x="${L-6}" y="${y+4}" text-anchor="end">${Math.round(v)}</text>`}
+ const best=pts.reduce((a,p,i)=>p.done>pts[a].done?i:a,0);
+ pts.forEach((p,i)=>{const x=L+i*bw+bw*.2,w=bw*.6,h=ih*p.done/max;
+  if(p.done)g+=`<path d="M${x},${T+ih} v${-(h-4)} q0,-4 4,-4 h${w-8} q4,0 4,4 v${h-4} z" fill="#257de0"/>`;
+  if(i===best&&p.done)g+=`<text x="${x+w/2}" y="${Y(p.done)-4}" text-anchor="middle" class=lbl>${p.done}</text>`;
+  g+=`<rect x="${L+i*bw}" y="${T}" width="${bw}" height="${ih}" fill="transparent" data-tip="<b>${dd(p.day)}</b><br>Xong: ${p.done}<br>Bắt đầu: ${p.started}"/>`;
+  if(i%2===pts.length%2||pts.length<=8)g+=`<text x="${L+i*bw+bw/2}" y="${H-6}" text-anchor="middle">${dd(p.day)}</text>`});
+ g+=`<line x1="${L}" x2="${W-R}" y1="${T+ih}" y2="${T+ih}" stroke="#c9ced8"/>`;
+ $('#thChart').innerHTML=`<svg viewBox="0 0 ${W} ${H}">${g}</svg>`;
+ $('#thTbl').innerHTML='<table><tr><th>Ngày</th><th>Xong</th><th>Bắt đầu</th></tr>'+pts.slice().reverse().map(p=>`<tr><td>${p.day}</td><td class=n>${p.done}</td><td class=n>${p.started}</td></tr>`).join('')+'</table>'}
+
+async function loadOverview(){const d=await (await fetch('/api/overview'+(plan?'?plan='+plan:''))).json();const k=d.kpi;
+ const h=v=>v==null?'—':v<1?Math.round(v*60)+' phút':v+' giờ';
+ $('#tiles').innerHTML=
+  tile('Hoàn thành',k.pct_done+'%',`${k.done}/${k.total} task lá`,'hero')+
+  tile('Đang chạy',k.in_progress,k.stale?`<span style="color:#a12d2d">⚠ ${k.stale} im lặng quá lâu</span>`:'không task nào im lặng')+
+  tile('Sẵn sàng, chưa giao',k.ready,'giao được ngay')+
+  tile('Chờ phụ thuộc',k.waiting,'chưa tới lượt')+
+  tile('Bị chặn / Lỗi',k.blocked_failed,k.blocked_failed?'cần quyết':'không có','', k.blocked_failed?'<span style="color:#dc3c3d">●</span>':'')+
+  tile('Tạm dừng',k.paused,k.paused?'cần giao lại':'không có','',k.paused?'<span style="color:#f18a59">●</span>':'')+
+  tile('Xong hôm nay',k.done_today,'')+
+  tile('Thời gian làm 1 task',h(k.cycle_median_h),k.cycle_p90_h!=null?'trung vị · p90 '+h(k.cycle_p90_h):'chưa có task xong');
+ stBar(d);lineChart(d);barChart(d);hbars($('#byPlan'),d.by_plan);hbars($('#byRepo'),d.by_repo);
+ const at=d.attention.length?d.attention:['Không có việc cần quyết'];
+ $('#ovAtt').innerHTML=at.slice(0,8).map(a=>`<li>${esc(a)}</li>`).join('')+(at.length>8?`<li class=muted>+${at.length-8} mục nữa — xem tab Bảng task</li>`:'');
+ const own=Object.entries(d.owners);$('#ownSub').textContent=own.length?'Theo người làm: '+own.map(([o,n])=>`${o} ${n}`).join(' · '):'Không có task đang chạy';
+ $('#ovLong').innerHTML=d.longest_running.length?'<table class=ovt><tr><th>Task</th><th>Người làm</th><th>Đã chạy</th><th>Im lặng</th><th>%</th></tr>'+d.longest_running.map(t=>`<tr style="cursor:pointer" onclick="setTab('board');openT('${t.id}')"><td><b>${t.id}</b> ${esc(t.title)}</td><td>${esc(t.owner||'-')}</td><td class=n>${t.hours} giờ</td><td class=n>${t.silent_min>=90?(t.silent_min/60).toFixed(1)+' giờ':t.silent_min+' phút'}</td><td class=n>${t.progress}</td></tr>`).join('')+'</table>':'<div class=empty>—</div>'}
+async function refresh(){await load();if(tab==='ov')await loadOverview();else if(tab==='log')await loadLog()}
+$('#plan').onchange=e=>setPlan(e.target.value);$('#showDone').onchange=load;setTab(tab);setInterval(refresh,5000);
+</script>
+</body>
+</html>

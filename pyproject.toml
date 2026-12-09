@@ -1,0 +1,14 @@
+[project]
+name = "agent-tasks"
+version = "0.1.0"
+description = "MCP server quản lý task cho Claude Code: plan, phụ thuộc, chạy song song, báo cáo, dashboard"
+requires-python = ">=3.11"
+dependencies = ["mcp>=1.10,<2"]
+
+[project.scripts]
+agent-tasks-mcp = "agent_tasks.server:main"
+agent-tasks-dashboard = "agent_tasks.dashboard:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

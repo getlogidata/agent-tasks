@@ -1,0 +1,45 @@
+---
+name: agent-tasks
+description: Quy trình bắt buộc quản lý task qua MCP agent_tasks (mọi project đã bật agent_tasks — có khối [agent_tasks] đầu phiên) — lập plan từ research/plan thành task có phụ thuộc/task con/scope, chọn task chạy song song, nhận task, báo tiến độ ở mốc, kết thúc task, giao subagent, báo cáo. Dùng khi có plan/research cần triển khai, khi user nói "lên task", "chia task", "chạy song song", "làm task T..", "báo cáo tiến độ", "task nào tiếp", hoặc trước khi bắt đầu sửa code thuộc một plan.
+---
+
+# agent-tasks
+
+Sổ điều phối chung cho mọi phiên Claude (nhiều terminal, worktree, subagent). Dashboard: http://127.0.0.1:8765 (cổng theo config). `repo` của plan = tên project trong khối [agent_tasks] đầu phiên.
+
+## 1. Lập plan (từ research / plan / spec)
+
+1. `plan_list` / `task_list` — tránh tạo trùng.
+2. Đọc tài liệu nguồn, chia task theo nguyên tắc:
+   - Mỗi task lá ≤ ~1–2 giờ làm, có `acceptance` kiểm được (lệnh test, số liệu, file).
+   - `depends_on` chỉ khi thật sự cần kết quả task trước (càng ít càng song song được).
+   - `scope` = file/thư mục sẽ sửa. Hai task trùng scope không chạy cùng lúc (tool tự tránh).
+   - Task lớn → task cha + task con (`parent`). Phụ thuộc của task cha áp cho mọi task con.
+   - `priority` 1 = đường găng / chặn người khác.
+3. `plan_create(title, source=<đường dẫn tài liệu>, repo, tasks=[...])` một lần.
+4. Báo user ngắn: số task, các đợt song song (`waves`), đợt đầu nên giao.
+
+## 2. Thực thi một task
+
+```
+task_next            → chỉ chọn trong parallel_batch
+task_start(T)        → TRƯỚC khi sửa bất kỳ file nào; lỗi "đang do X làm"/"còn chờ" ⇒ chọn task khác, không force
+task_progress(T, msg, percent, milestone=true)  ở mỗi mốc: xong phân tích · xong code · test pass/fail · commit · MR · deploy
+task_finish(T, status, summary, outputs)
+```
+
+- `summary` phải có: làm gì, bằng chứng (test/số liệu), việc còn lại / bước tiếp.
+- `done` chỉ khi đạt acceptance. Chưa đạt ⇒ `failed` (lỗi) / `blocked` (chờ người khác — ghi chờ ai, câu hỏi gì) / `paused` (dừng giữa chừng).
+- Phát hiện ảnh hưởng task khác ⇒ `task_note` vào task đó, hoặc `task_add`/`task_update` (thêm phụ thuộc).
+- Hook Stop chặn kết thúc lượt nếu task bạn giữ còn `in_progress` mà lượt này chưa cập nhật.
+
+## 3. Chạy song song
+
+- Nhiều phiên: mỗi phiên `task_next` → `task_start` task khác nhau (claim nguyên tử, không giẫm nhau).
+- Subagent: lấy `parallel_batch`, mỗi task một subagent, prompt gồm:
+  "Bạn làm task <T> của agent_tasks. Gọi task_start(<T>, agent='sub:<tên>') trước, task_progress ở mốc, task_finish khi xong/lỗi. Chỉ sửa trong scope <scope>."
+- Sau mỗi `task_finish(done)`, đọc `unlocked` để giao tiếp đợt sau.
+
+## 4. Báo cáo cho người điều phối
+
+`report(plan_id)` → trả lời user tối đa ~6 dòng: % xong, đang chạy, cần quyết (blocked/failed/paused/im lặng), đợt giao tiếp theo.
