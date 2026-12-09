@@ -69,7 +69,17 @@ aside h2,.panel h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;
 .logt{background:#fff;border:1px solid var(--line);border-radius:8px}.logt tr:hover td{background:#f8f9fb}
 .logt td{vertical-align:top}.logt tr.day td{background:#eef0f4;font-weight:600;color:var(--mut);font-size:11.5px}
 .tag.ok{background:#dcf3e1;color:#1d6b2f}
-.lang{margin-left:8px}.lang button{padding:3px 9px;font-size:12px}.tag.blue{background:#e1ecfd;color:#1d4f9e}
+.lang{margin-left:8px}.lang button{padding:3px 9px;font-size:12px}
+.card{position:relative}.card .id{padding-right:26px}
+.cp{position:absolute;top:4px;right:4px;width:26px;height:26px;display:flex;align-items:center;justify-content:center;
+ border:1px solid transparent;background:none;color:#8a93a6;border-radius:6px;cursor:pointer;padding:0}
+.cp:hover{color:#2f6fec;background:#eef4ff;border-color:#b9cdf6}.cp.ok{color:#1f9d55;background:#e6f6ec;border-color:#bfe5cc}
+.btn-copy.ok{background:#1f9d55;border-color:#1f9d55;color:#fff}
+.panel.open{padding-bottom:84px}
+.pfoot{position:fixed;right:0;bottom:0;width:480px;padding:12px 16px;background:#fff;border-top:1px solid var(--line);z-index:10;
+ display:flex;justify-content:flex-end;box-shadow:0 -4px 12px #0000000a}
+.btn-copy{border:1px solid #2f6fec;background:#2f6fec;color:#fff;border-radius:7px;padding:8px 16px;font-weight:650;cursor:pointer;white-space:nowrap}
+.btn-copy:hover{background:#2459c4}.tag.blue{background:#e1ecfd;color:#1d4f9e}
 </style>
 </head>
 <body>
@@ -146,7 +156,8 @@ const EN={'Tổng quan':'Overview','Bảng task':'Task board','Nhật ký':'Log'
  'Thời gian làm 1 task':'Time per task','trung vị · p90':'median · p90','chưa có task xong':'no tasks done yet',
  'im lặng quá lâu':'silent too long','không task nào im lặng':'no silent tasks','Không có việc cần quyết':'Nothing needs a decision',
  'mục nữa — xem tab Bảng task':'more — see the Task board tab','Theo người làm:':'By owner:','Không có task đang chạy':'No tasks running',
- 'Người làm':'Owner','Đã chạy':'Running for','Im lặng':'Silent'};
+ 'Người làm':'Owner','Đã chạy':'Running for','Im lặng':'Silent','Copy cho agent':'Copy for agent','Đã copy':'Copied',
+ 'Copy ID + tiêu đề task':'Copy task ID + title'};
 let lang=localStorage.getItem('atLang')||((navigator.language||'').toLowerCase().startsWith('vi')?'vi':'en');
 const L=s=>lang==='en'?(EN[s]??s):s;
 function applyLang(){document.documentElement.lang=lang;
@@ -164,7 +175,8 @@ function card(t){const cls=t.status==='todo'&&t.ready?'s-ready':'s-'+t.status;
  if(t.stale)tags.push(`<span class="tag err">${L('im lặng')}</span>`);if(t.status==='cancelled')tags.push(`<span class=tag>${L('huỷ')}</span>`);
  if(t.status==='todo'&&!t.ready&&!(t.waiting_on||[]).length)tags.push(`<span class="tag warn">${L('đụng scope')}</span>`);
  const sub=t.status==='in_progress'?`${esc(t.owner||'')} · ${t.updated||''}`:t.waiting_on&&t.waiting_on.length?L('chờ')+' '+t.waiting_on.join(', '):t.blocked_reason?esc(t.blocked_reason).slice(0,90):(t.updated||'');
- return `<div class="card ${cls}" onclick="openT('${t.id}')"><div class=id>${t.id}${t.key?' · '+esc(t.key):''} ${tags.join('')}</div>
+ TK[t.id]=t;
+ return `<div class="card ${cls}" onclick="openT('${t.id}')"><button class=cp onclick="copyTask(event,'${t.id}',this)" title="${esc(L('Copy ID + tiêu đề task'))}" aria-label="Copy">${CPICON}</button><div class=id>${t.id}${t.key?' · '+esc(t.key):''} ${tags.join('')}</div>
  <div class=t>${esc(t.title)}</div><div class=m>${sub}</div>${t.status==='in_progress'?`<div class=bar><i style="width:${t.progress}%"></i></div>`:''}</div>`}
 async function load(){const r=await fetch('/api/state'+(plan?'?plan='+plan:''));const d=await r.json();
  $('#plan').innerHTML=`<option value="">${L('— tất cả task đang mở —')}</option>`+d.plans.map(p=>`<option value="${p.id}" ${p.id===plan?'selected':''}>${p.id} ${esc(p.title)} (${p.pct_done}%)</option>`).join('');
@@ -179,7 +191,7 @@ async function load(){const r=await fetch('/api/state'+(plan?'?plan='+plan:''));
  if(openTask&&!($('#nt')&&$('#nt').value))renderT(openTask)}
 function setPlan(p){plan=p===plan?'':p;history.replaceState(null,'',plan?'?plan='+plan:'/');refresh()}
 async function openT(id){openTask=id;renderT(id,true)}
-async function renderT(id){const t=await (await fetch('/api/task/'+id)).json();const P=$('#panel');P.classList.add('open');
+async function renderT(id){const t=await (await fetch('/api/task/'+id)).json();TK[t.id]=t;const P=$('#panel');P.classList.add('open');
  P.innerHTML=`<button class=x onclick="closeP()">×</button><h2>${t.id} · ${stName(t.status)} · ${t.progress}%</h2><h3 style="margin:4px 0">${esc(t.title)}</h3>
  <div class=muted>${t.plan_id||''} ${t.parent_id?'· '+L('cha')+' '+t.parent_id:''} · ${L('người làm')} ${esc(t.owner||'-')} · ${L('ưu tiên')} ${t.priority}</div>
  <p class=muted>${L('Bắt đầu')} ${t.started||'-'} · ${L('Xong')} ${t.finished||'-'}</p>
@@ -191,7 +203,13 @@ async function renderT(id){const t=await (await fetch('/api/task/'+id)).json();c
  <button onclick="act('${t.id}','cancelled',1)">${L('Huỷ…')}</button><button onclick="act('${t.id}','done',1)">${L('Đánh dấu xong…')}</button>
  <button onclick="pri('${t.id}',${t.priority==1?2:1})">${L(t.priority==1?'Bỏ ưu tiên':'Ưu tiên')}</button></div>
  <div class=actions><input id=nt placeholder="${L('Ghi chú / chỉ đạo cho task')}" style="flex:1;padding:4px 8px;border:1px solid var(--line);border-radius:6px"><button onclick="noteT('${t.id}')">${L('Ghi')}</button></div>
- <h2>${L('Nhật ký')}</h2>${t.events.map(e=>`<div class=ev><span class=ts>${e.ts}</span> <span class=tag>${L(KIND[e.kind]||e.kind)}</span>${e.progress!=null?' '+e.progress+'%':''} ${esc(e.message||'')}<div class=ts>${esc(e.actor||'')}</div></div>`).join('')}`}
+ <h2>${L('Nhật ký')}</h2>${t.events.map(e=>`<div class=ev><span class=ts>${e.ts}</span> <span class=tag>${L(KIND[e.kind]||e.kind)}</span>${e.progress!=null?' '+e.progress+'%':''} ${esc(e.message||'')}<div class=ts>${esc(e.actor||'')}</div></div>`).join('')}
+ <div class=pfoot><button class=btn-copy onclick="copyTask(event,'${t.id}',this)">${L('Copy cho agent')}</button></div>`}
+const TK={};const CPICON='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+function agentText(t){const ctx=[t.plan_id,t.repo].filter(Boolean).join(', ');return `${t.id} — ${t.title}${ctx?` (${ctx})`:''}`}
+async function copyTask(ev,id,btn){ev.stopPropagation();const t=TK[id]||await (await fetch('/api/task/'+id)).json();const txt=agentText(t);
+ try{await navigator.clipboard.writeText(txt)}catch(_){const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}
+ const old=btn.innerHTML;btn.classList.add('ok');btn.innerHTML=btn.classList.contains('cp')?'✓':'✓ '+L('Đã copy');clearTimeout(btn._t);btn._t=setTimeout(()=>{btn.classList.remove('ok');btn.innerHTML=old},1400)}
 function closeP(){openTask=null;$('#panel').classList.remove('open')}
 async function post(u,b){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});const j=await r.json();if(!r.ok)console.log(j.error);load()}
 function act(id,st,ask){let reason=null;if(ask){const el=$('#nt');reason=el.value||null;if(st==='blocked'&&!reason){el.placeholder=L('Nhập lý do chặn vào đây rồi bấm lại');el.focus();return}}post(`/api/task/${id}/status`,{status:st,reason})}
