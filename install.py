@@ -10,6 +10,10 @@
   python3 install.py list                 # project đang bật + nơi lưu config/DB
   python3 install.py all on|off           # bật cho MỌI git repo (không cần khai báo từng project)
   python3 install.py check [<path>]       # thư mục này có thuộc project nào không
+  python3 install.py codex [uninstall]    # cài / gỡ cho Codex CLI: MCP + skill (chưa có hook)
+  python3 install.py dashboard            # bật dashboard (nếu chưa chạy) + mở trình duyệt
+  python3 install.py dashboard stop|restart
+  python3 install.py update               # git pull + cài lại những gì đã cài (Claude Code/Codex) + restart dashboard
 """
 import json
 import os
@@ -27,6 +31,7 @@ from agent_tasks import core  # noqa: E402
 SETTINGS = Path.home() / ".claude" / "settings.json"
 SKILL_SRC = ROOT / "skill" / "agent-tasks"
 SKILL_DST = Path.home() / ".claude" / "skills" / "agent-tasks"
+CODEX_SKILL_DST = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "skills" / "agent-tasks"
 SKILL_COPY_MARK = ".installed-by-agent-tasks"  # đánh dấu bản chép (khi không tạo được symlink)
 MARK = "agent_tasks/hooks.py"
 MIN_PY = (3, 11)
@@ -107,26 +112,28 @@ def _migrate_old():
         print(f"chuyển DB → {new_db}")
 
 
-def _remove_skill():
+def _remove_skill(dst=None):
     """Gỡ skill do install.py tạo (symlink hoặc bản chép có đánh dấu); không đụng thư mục của người khác."""
-    if SKILL_DST.is_symlink():
-        SKILL_DST.unlink()
-    elif (SKILL_DST / SKILL_COPY_MARK).exists():
-        for p in [SKILL_DST, *SKILL_DST.rglob("*")]:  # Windows: copytree chép cả cờ read-only → rmtree bị từ chối
+    dst = dst or SKILL_DST
+    if dst.is_symlink():
+        dst.unlink()
+    elif (dst / SKILL_COPY_MARK).exists():
+        for p in [dst, *dst.rglob("*")]:  # Windows: copytree chép cả cờ read-only → rmtree bị từ chối
             os.chmod(p, stat.S_IWRITE | stat.S_IREAD | (stat.S_IEXEC if p.is_dir() else 0))
-        shutil.rmtree(SKILL_DST)
-    elif SKILL_DST.exists():
-        sys.exit(f"{SKILL_DST} đã tồn tại và không do install.py tạo — xoá/đổi tên rồi chạy lại")
+        shutil.rmtree(dst)
+    elif dst.exists():
+        sys.exit(f"{dst} đã tồn tại và không do install.py tạo — xoá/đổi tên rồi chạy lại")
 
 
-def _install_skill():
-    SKILL_DST.parent.mkdir(parents=True, exist_ok=True)
+def _install_skill(dst=None):
+    dst = dst or SKILL_DST
+    dst.parent.mkdir(parents=True, exist_ok=True)
     try:
-        SKILL_DST.symlink_to(SKILL_SRC, target_is_directory=True)
+        dst.symlink_to(SKILL_SRC, target_is_directory=True)
         return "symlink"
     except OSError:  # Windows chưa bật Developer Mode / không có quyền admin
-        shutil.copytree(SKILL_SRC, SKILL_DST)
-        (SKILL_DST / SKILL_COPY_MARK).write_text(
+        shutil.copytree(SKILL_SRC, dst)
+        (dst / SKILL_COPY_MARK).write_text(
             "Bản chép từ repo agent-tasks; sửa skill trong repo rồi chạy lại install.py.\n", encoding="utf-8")
         return "bản chép (không tạo được symlink — sửa skill thì chạy lại install.py)"
 
@@ -180,6 +187,92 @@ def install(uninstall=False):
     print(f"đã cài: MCP user-scope agent_tasks, 6 hook (python {py}), skill agent-tasks ({skill_mode}), "
           "quyền mcp__agent_tasks")
     list_projects()
+
+
+def install_codex(uninstall=False):
+    """Codex CLI: đăng ký MCP agent_tasks (mức user, ~/.codex/config.toml) + skill ở ~/.codex/skills.
+    Chưa cài hook cho Codex → không tự bật dashboard, không chặn dừng khi task chưa cập nhật."""
+    global UV
+    tools = {t: shutil.which(t) for t in ("codex", "uv")}
+    for t, p in tools.items():
+        if not p:
+            sys.exit(f"thiếu lệnh '{t}' trong PATH")
+    codex, UV = tools["codex"], tools["uv"]
+    _remove_skill(CODEX_SKILL_DST)
+    subprocess.run([codex, "mcp", "remove", "agent_tasks"], capture_output=True)
+    if uninstall:
+        return print("đã gỡ khỏi Codex (giữ config + DB)")
+    uv_flags = _uv_sync()
+    subprocess.run([codex, "mcp", "add", "agent_tasks", "--",
+                    "uv", "run", "--quiet", *uv_flags, "--project", str(ROOT), "agent-tasks-mcp"], check=True)
+    skill_mode = _install_skill(CODEX_SKILL_DST)
+    _migrate_old()
+    if not core.CONFIG_PATH.exists():
+        core.save_config(core.load_config())
+    core.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    print(f"đã cài cho Codex: MCP agent_tasks, skill agent-tasks ({skill_mode}). Chưa có hook: "
+          "mở dashboard bằng cách nói \"mở dashboard\" với Codex, hoặc `python3 install.py dashboard`")
+    list_projects()
+
+
+def _claude_installed():
+    try:
+        return MARK in SETTINGS.read_text(encoding="utf-8")
+    except OSError:
+        return False
+
+
+def _codex_installed():
+    if CODEX_SKILL_DST.is_symlink() or (CODEX_SKILL_DST / SKILL_COPY_MARK).exists():
+        return True
+    codex = shutil.which("codex")
+    return bool(codex) and subprocess.run([codex, "mcp", "get", "agent_tasks"], capture_output=True).returncode == 0
+
+
+def dashboard(action="open"):
+    if action in ("stop", "restart"):
+        r = core.stop_dashboard()
+        if not r["stopped"]:
+            sys.exit(f"không tắt được dashboard: {r.get('error')}")
+        print("đã tắt dashboard" if r["was_running"] else "dashboard không chạy")
+        if action == "stop":
+            return
+    r = core.ensure_dashboard(wait=5.0, open_browser=action == "open")
+    print(r["url"] if r["running"] else f"dashboard chưa lên — xem log {core.DATA_DIR / 'dashboard.log'}")
+
+
+def update():
+    """git pull rồi chạy install.py MỚI (bản vừa kéo về) để cài lại phần đã cài."""
+    git = shutil.which("git") or sys.exit("thiếu lệnh 'git' trong PATH")
+    head = lambda: subprocess.run([git, "-C", str(ROOT), "rev-parse", "--short", "HEAD"],
+                                  capture_output=True, text=True).stdout.strip()
+    old = head()
+    r = subprocess.run([git, "-C", str(ROOT), "pull", "--ff-only"], capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit("git pull lỗi (repo có sửa đổi chưa commit hoặc lệch nhánh?): " + (r.stderr or r.stdout).strip())
+    new = head()
+    print(f"code: {old} → {new}" if old != new else f"code đã mới nhất ({new})")
+    # chạy bằng tiến trình mới để dùng install.py/core.py vừa kéo về, không phải bản đang nạp trong bộ nhớ
+    sys.exit(subprocess.run([sys.executable, str(ROOT / "install.py"), "_reinstall"]).returncode)
+
+
+def _reinstall():
+    done = []
+    if _claude_installed():
+        install()
+        done.append("Claude Code")
+    if _codex_installed():
+        install_codex()
+        done.append("Codex")
+    if not done:
+        sys.exit("chưa cài cho Claude Code hay Codex — chạy `install.py` hoặc `install.py codex` trước")
+    r = core.stop_dashboard()
+    if r["was_running"] and r["stopped"]:
+        core.ensure_dashboard(wait=5.0)
+        print(f"đã khởi động lại dashboard: {r['url']}")
+    elif not r["stopped"]:
+        print(f"chưa khởi động lại dashboard: {r.get('error')}")
+    print(f"đã cập nhật: {', '.join(done)}. Mở phiên mới để MCP server nạp bản mới.")
 
 
 def add(path, name=None, strict=False, marker=False):
@@ -239,6 +332,14 @@ def main():
         cfg["all_git_repos"] = a[1] == "on"
         core.save_config(cfg)
         list_projects()
+    elif cmd == "dashboard" and (len(a) == 1 or a[1] in ("open", "stop", "restart")):
+        dashboard(a[1] if len(a) > 1 else "open")
+    elif cmd == "update":
+        update()
+    elif cmd == "_reinstall":
+        _reinstall()
+    elif cmd == "codex":
+        install_codex(uninstall=len(a) > 1 and a[1] in ("uninstall", "--uninstall"))
     elif cmd == "check":
         print(core.resolve_project(a[1] if len(a) > 1 else os.getcwd()) or "không thuộc project nào")
     else:

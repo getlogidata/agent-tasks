@@ -7,8 +7,6 @@ from __future__ import annotations
 
 import json
 import os
-import socket
-import subprocess
 import sys
 from pathlib import Path
 
@@ -25,24 +23,6 @@ Bắt buộc với mọi việc thuộc plan/task (không phải câu hỏi nhan
 
 def out(obj):
     print(json.dumps(obj, ensure_ascii=False))
-
-
-def ensure_dashboard(cfg):
-    port = int(cfg.get("dashboard_port", 8765))
-    with socket.socket() as s:
-        s.settimeout(0.2)
-        if s.connect_ex(("127.0.0.1", port)) == 0:
-            return
-    root = Path(__file__).resolve().parent.parent
-    core.DATA_DIR.mkdir(parents=True, exist_ok=True)
-    log = open(core.DATA_DIR / "dashboard.log", "a", encoding="utf-8")
-    if os.name == "nt":  # Windows: tách hẳn khỏi tiến trình hook, không mở cửa sổ console
-        detach = {"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-                  | subprocess.CREATE_NO_WINDOW}
-    else:
-        detach = {"start_new_session": True}
-    subprocess.Popen([sys.executable, "-m", "agent_tasks.dashboard"], cwd=root, stdout=log, stderr=log,
-                     stdin=subprocess.DEVNULL, **detach)
 
 
 def status_brief(con, repo) -> str:
@@ -71,7 +51,7 @@ def main():
     if event == "session-start":
         core.session_touch(con, sid, data.get("cwd"), repo, turn=True)
         try:
-            ensure_dashboard(cfg)
+            core.ensure_dashboard(cfg)
         except Exception:
             pass
         ctx = RULES.format(name=repo, port=cfg.get("dashboard_port", 8765))

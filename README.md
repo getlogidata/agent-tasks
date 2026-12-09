@@ -8,7 +8,7 @@ Shared across **many projects**, with one DB and one dashboard per machine.
 | Component | File |
 |---|---|
 | Core + SQLite (WAL) | `agent_tasks/core.py` |
-| MCP over stdio (14 tools) | `agent_tasks/server.py` |
+| MCP over stdio (15 tools) | `agent_tasks/server.py` |
 | Hooks that enforce the workflow | `agent_tasks/hooks.py` |
 | Dashboard: Overview tab (KPIs, status breakdown, burn-up, tasks done per day, by plan/project, needs a decision, longest running) + Task board tab | `agent_tasks/dashboard.py` + `dashboard.html` |
 | Workflow skill | `skill/agent-tasks/SKILL.md` |
@@ -26,46 +26,68 @@ To move the DB, add `"db": "/path/to/tasks.db"` to `config.json` (the MCP server
 environment variable for this: it must be set for all 3 processes, and missing one means writing to 2 DBs. Close every Claude session and copy the old `tasks.db` over before switching.
 Each machine has its own DB; nothing syncs between machines.
 
-## Installation (same on every machine)
+## Installation
 
-**Requirements:** Claude Code CLI (`claude`), [uv](https://docs.astral.sh/uv/), Python ≥ 3.11 — on macOS, Linux or Windows.
-Hooks run on a fixed system Python (standard library only): `install.py` uses the Python that runs it, otherwise searches `PATH`;
-set `AGENT_TASKS_PYTHON` to pick one explicitly. On Windows use `python` instead of `python3` in the commands below.
+### Claude Code
 
-```bash
-# 1. Put the code in a fixed location (clone this repo)
-cd /path/to/agent-tasks
+Copy this prompt and paste it into Claude Code:
 
-# 2. One-time install for the user: uv sync + user-scope MCP + 6 hooks (~/.claude/settings.json, backed up) + skill + permission
-python3 install.py
-
-# 3. Enable projects (pick one or combine)
-python3 install.py add ~/code/project-a                 # a) register in this machine's config
-python3 install.py add ~/code/project-b --marker        # b) create .agent_tasks.json in the repo → commit it for the team
-python3 install.py all on                               # c) enable for EVERY git repo
-
-# 4. Verify
-python3 install.py list
-python3 install.py check ~/code/project-a/src           # which project this folder belongs to
-claude mcp get agent_tasks                       # Status: ✔ Connected
+```text
+Install https://github.com/getlogidata/agent-tasks
 ```
 
-5. Open a **new Claude session** in the project → it starts with an `[agent_tasks] Project "<name>"…` block, and the dashboard starts automatically at
-   http://127.0.0.1:8765.
+### Codex
 
-### Install with Claude Code
+Copy this prompt and paste it into Codex:
 
-On a new machine, open Claude Code in this repo and paste:
+```text
+Install https://github.com/getlogidata/agent-tasks for Codex
+```
 
-> Install agent-tasks following README.md: run `python3 install.py` (on Windows `python install.py`), fix any missing
-> requirement it reports, then enable it for `<path to my project>` with `install.py add`, and verify with
-> `install.py list` and `claude mcp get agent_tasks`.
+On Codex you get the MCP server and the skill, **without hooks**: the dashboard doesn't start on its own (see
+[Opening the dashboard](#opening-the-dashboard)) and nothing blocks a turn from ending with a task left un-updated.
 
-Then open a **new** Claude session in that project (hooks load at session start). Things `install.py` handles on its own:
+### Opening the dashboard
 
-- Finds a Python ≥ 3.11 for the hooks; quotes every path, so folders with spaces work.
-- Windows without Developer Mode can't create symlinks → the skill is copied instead (re-run `install.py` after editing it).
-- `uv sync` fails with an SSL error behind a corporate proxy → retries with `--native-tls` (system certificate store) and registers the MCP server with the same flag.
+- In Claude Code or Codex, just say **"open the dashboard"** → the `dashboard_open` tool starts it if needed, opens the browser and returns the link.
+- From a terminal: `python3 install.py dashboard` (same thing, run from the repo folder).
+  Stop / restart: `python3 install.py dashboard stop` / `restart` (only stops it if the port really is the agent_tasks dashboard).
+- In Claude Code it also starts by itself with every session, at http://127.0.0.1:8765 (port set by `dashboard_port`).
+
+### Steps for the agent doing the install
+
+**Requirements:** `git`, [uv](https://docs.astral.sh/uv/), Python ≥ 3.11, and the `claude` or `codex` CLI. macOS, Linux and Windows
+(on Windows, use `python` instead of `python3` below).
+
+1. Clone the repo to a fixed location, e.g. `~/agent-tasks` (if it's already cloned, `git pull`). Hook, MCP and skill paths are absolute, so don't install from a temp folder.
+2. Install for the user:
+   - Claude Code: `python3 install.py` → user-scope MCP + 6 hooks in `~/.claude/settings.json` (backed up) + skill + permission.
+   - Codex: `python3 install.py codex` → MCP in `~/.codex/config.toml` + skill in `~/.codex/skills`.
+3. Ask the user which projects to enable, then:
+   ```bash
+   python3 install.py add ~/code/project-a            # register in this machine's config
+   python3 install.py add ~/code/project-b --marker   # or create .agent_tasks.json in the repo → commit it for the team
+   python3 install.py all on                          # or enable for EVERY git repo
+   ```
+4. Verify: `python3 install.py list`, then `claude mcp get agent_tasks` (Status: ✔ Connected) or `codex mcp list`.
+5. Tell the user to open a **new session** in the project. In Claude Code it starts with an `[agent_tasks] Project "<name>"…`
+   block and the dashboard comes up at http://127.0.0.1:8765.
+
+`install.py` handles on its own: finding a Python ≥ 3.11 for the hooks (or `AGENT_TASKS_PYTHON`), paths with spaces,
+copying the skill when Windows can't create symlinks (re-run `install.py` after editing the skill), and retrying
+`uv sync` with `--native-tls` behind an SSL-intercepting proxy. Uninstall: `install.py uninstall` / `install.py codex uninstall`.
+
+### Updating
+
+After the repo changes on GitHub, run once on each machine (or tell Claude/Codex "update agent-tasks"):
+
+```bash
+python3 install.py update
+```
+
+It does `git pull --ff-only`, re-installs whatever is already installed (Claude Code and/or Codex) using the freshly pulled
+`install.py`, and restarts the dashboard if it was running. Then open a **new session** so the MCP server loads the new code.
+If the pull fails (local edits in the repo or a diverged branch), sort out git first and run it again.
 
 ### How a project is detected
 
@@ -99,4 +121,4 @@ SessionEnd (unfinished tasks → paused).
 - The DB is per machine. To move machines, copy `~/.local/share/agent_tasks/tasks.db` while no Claude session is running.
 - Many projects share one DB/dashboard; plans and tasks carry the project name (`repo`) for filtering.
 - Uninstall: `python3 install.py uninstall` (keeps config + DB). Drop one project: `install.py remove <path>` or delete `.agent_tasks.json`.
-- Run the dashboard manually: `uv run --project . agent-tasks-dashboard`.
+- Run the dashboard in the foreground (to debug): `uv run --project . agent-tasks-dashboard`; its log is `dashboard.log` in the data folder.

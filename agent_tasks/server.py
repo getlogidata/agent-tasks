@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Any
 
 try:  # mcp 1.x
@@ -33,7 +34,10 @@ def _con():
 
 def _cur_project() -> str:
     p = core.resolve_project(os.getcwd())
-    return p["name"] if p else os.path.basename(os.getcwd())
+    if p:
+        return p["name"]
+    g = core._git_root(Path(os.path.realpath(os.getcwd())))  # Codex/không có hook: tên thư mục gốc git
+    return (g or Path(os.getcwd())).name
 
 
 def _run(fn, *a, **kw) -> Any:
@@ -142,6 +146,13 @@ def task_note(task_id: str, message: str, agent: str = "main") -> dict:
 def report(plan_id: str | None = None) -> dict:
     """Báo cáo điều phối: tổng số, %, đang chạy (stale), cần chú ý (blocked/failed/paused), đợt song song tiếp."""
     return _run(core.report, plan_id)
+
+
+@mcp.tool()
+def dashboard_open(open_browser: bool = True) -> dict:
+    """Mở dashboard: tự bật nếu chưa chạy, mở trình duyệt, trả về url. Dùng khi user nói "mở dashboard",
+    "xem dashboard", "dashboard ở đâu". Luôn đưa url cho user (trình duyệt có thể không mở được trên máy từ xa)."""
+    return core.ensure_dashboard(wait=5.0, open_browser=open_browser)
 
 
 def main():

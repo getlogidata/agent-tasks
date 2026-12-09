@@ -8,7 +8,7 @@ Dùng chung cho **nhiều project**, mỗi máy một DB và một dashboard.
 | Thành phần | File |
 |---|---|
 | Lõi + SQLite (WAL) | `agent_tasks/core.py` |
-| MCP stdio (14 tool) | `agent_tasks/server.py` |
+| MCP stdio (15 tool) | `agent_tasks/server.py` |
 | Hook ép quy trình | `agent_tasks/hooks.py` |
 | Dashboard: tab Tổng quan (KPI, phân bổ trạng thái, burn-up, task xong/ngày, theo plan/project, cần quyết, chạy lâu nhất) + tab Bảng task | `agent_tasks/dashboard.py` + `dashboard.html` |
 | Skill quy trình | `skill/agent-tasks/SKILL.md` |
@@ -26,46 +26,68 @@ DB **không** nằm trong source code ⇒ `git pull`/`clean`/clone lại không 
 biến môi trường, vì phải đặt cho cả 3 tiến trình, sót một là ghi ra 2 DB. Đóng hết phiên Claude rồi copy `tasks.db` cũ sang trước khi đổi.
 Mỗi máy một DB, không đồng bộ giữa các máy.
 
-## Cài đặt (máy nào cũng vậy)
+## Cài đặt
 
-**Cần có:** Claude Code CLI (`claude`), [uv](https://docs.astral.sh/uv/), Python ≥ 3.11 — chạy trên macOS, Linux và Windows.
-Hook chạy bằng một Python hệ thống cố định (chỉ thư viện chuẩn): `install.py` dùng chính Python đang chạy nó, không thì tìm trong `PATH`;
-muốn chỉ định thì đặt `AGENT_TASKS_PYTHON`. Trên Windows dùng `python` thay cho `python3` trong các lệnh dưới.
+### Claude Code
 
-```bash
-# 1. Đặt code ở một chỗ cố định (copy thư mục agent_tasks/ hoặc clone repo chứa nó)
-cd /đường/dẫn/agent-tasks
+Copy prompt sau, paste vào Claude Code:
 
-# 2. Cài một lần cho user: uv sync + MCP user-scope + 6 hook (~/.claude/settings.json, có backup) + skill + quyền
-python3 install.py
-
-# 3. Bật cho các project (chọn 1 hoặc kết hợp)
-python3 install.py add ~/code/project-a                 # a) khai báo trong config của máy này
-python3 install.py add ~/code/project-b --marker        # b) tạo .agent_tasks.json trong repo → commit cho cả team
-python3 install.py all on                               # c) bật cho MỌI git repo
-
-# 4. Kiểm tra
-python3 install.py list
-python3 install.py check ~/code/project-a/src           # thư mục này thuộc project nào
-claude mcp get agent_tasks                       # Status: ✔ Connected
+```text
+Cài đặt https://github.com/getlogidata/agent-tasks
 ```
 
-5. Mở **phiên Claude mới** trong project → đầu phiên có khối `[agent_tasks] Project "<tên>"…`, dashboard tự bật ở
-   http://127.0.0.1:8765.
+### Codex
 
-### Cài bằng Claude Code
+Copy prompt sau, paste vào Codex:
 
-Trên máy mới, mở Claude Code trong repo này rồi dán:
+```text
+Cài đặt https://github.com/getlogidata/agent-tasks cho Codex
+```
 
-> Cài agent-tasks theo README.vi.md: chạy `python3 install.py` (Windows: `python install.py`), thiếu gì thì xử lý theo
-> thông báo, sau đó bật cho `<đường dẫn project của tôi>` bằng `install.py add`, rồi kiểm tra bằng `install.py list`
-> và `claude mcp get agent_tasks`.
+Trên Codex có MCP server và skill, **chưa có hook**: dashboard không tự bật (xem [Mở dashboard](#mở-dashboard))
+và không có gì chặn kết thúc lượt khi task chưa được cập nhật.
 
-Sau đó mở **phiên Claude mới** trong project đó (hook chỉ nạp khi bắt đầu phiên). Những việc `install.py` tự lo:
+### Mở dashboard
 
-- Tự tìm Python ≥ 3.11 cho hook; mọi đường dẫn đều đặt trong ngoặc kép nên thư mục có dấu cách vẫn chạy.
-- Windows chưa bật Developer Mode thì không tạo được symlink → chép thư mục skill sang (sửa skill thì chạy lại `install.py`).
-- `uv sync` lỗi SSL do proxy công ty → tự thử lại với `--native-tls` (kho chứng chỉ hệ thống) và đăng ký MCP với cùng cờ đó.
+- Trong Claude Code hoặc Codex, chỉ cần nói **"mở dashboard"** → tool `dashboard_open` tự bật nếu chưa chạy, mở trình duyệt và trả link.
+- Từ terminal: `python3 install.py dashboard` (làm y như trên, chạy trong thư mục repo).
+  Tắt / khởi động lại: `python3 install.py dashboard stop` / `restart` (chỉ tắt khi cổng đúng là dashboard agent_tasks).
+- Với Claude Code, dashboard còn tự bật mỗi khi mở phiên, ở http://127.0.0.1:8765 (đổi cổng bằng `dashboard_port`).
+
+### Các bước cho agent thực hiện cài đặt
+
+**Cần có:** `git`, [uv](https://docs.astral.sh/uv/), Python ≥ 3.11, và CLI `claude` hoặc `codex`. Chạy trên macOS, Linux và Windows
+(Windows dùng `python` thay cho `python3` ở dưới).
+
+1. Clone repo vào một chỗ cố định, ví dụ `~/agent-tasks` (đã clone rồi thì `git pull`). Đường dẫn hook/MCP/skill là tuyệt đối, đừng cài từ thư mục tạm.
+2. Cài cho user:
+   - Claude Code: `python3 install.py` → MCP mức user + 6 hook trong `~/.claude/settings.json` (có backup) + skill + quyền.
+   - Codex: `python3 install.py codex` → MCP trong `~/.codex/config.toml` + skill trong `~/.codex/skills`.
+3. Hỏi user muốn bật cho project nào, rồi:
+   ```bash
+   python3 install.py add ~/code/project-a            # khai báo trong config của máy này
+   python3 install.py add ~/code/project-b --marker   # hoặc tạo .agent_tasks.json trong repo → commit cho cả team
+   python3 install.py all on                          # hoặc bật cho MỌI git repo
+   ```
+4. Kiểm tra: `python3 install.py list`, rồi `claude mcp get agent_tasks` (Status: ✔ Connected) hoặc `codex mcp list`.
+5. Nhắc user mở **phiên mới** trong project. Với Claude Code, đầu phiên có khối `[agent_tasks] Project "<tên>"…`
+   và dashboard tự bật ở http://127.0.0.1:8765.
+
+`install.py` tự lo: tìm Python ≥ 3.11 cho hook (hoặc `AGENT_TASKS_PYTHON`), đường dẫn có dấu cách,
+chép skill khi Windows không tạo được symlink (sửa skill thì chạy lại `install.py`), và thử lại `uv sync` với
+`--native-tls` khi proxy chặn chứng chỉ SSL. Gỡ: `install.py uninstall` / `install.py codex uninstall`.
+
+### Cập nhật
+
+Khi repo trên GitHub có thay đổi, chạy một lần trên mỗi máy (hoặc nói với Claude/Codex "cập nhật agent-tasks"):
+
+```bash
+python3 install.py update
+```
+
+Lệnh này `git pull --ff-only`, cài lại những gì đã cài (Claude Code và/hoặc Codex) bằng chính `install.py` vừa kéo về,
+và khởi động lại dashboard nếu đang chạy. Sau đó mở **phiên mới** để MCP server nạp code mới.
+Nếu pull lỗi (repo có sửa đổi tại chỗ hoặc lệch nhánh) thì xử lý git trước rồi chạy lại.
 
 ### Project được nhận diện thế nào
 
@@ -99,4 +121,4 @@ SessionEnd (task dở → paused).
 - DB là riêng từng máy. Chuyển máy: copy `~/.local/share/agent_tasks/tasks.db` khi không có phiên Claude nào chạy.
 - Nhiều project dùng chung một DB/dashboard; plan và task mang tên project (`repo`) để lọc.
 - Gỡ: `python3 install.py uninstall` (giữ config + DB). Bỏ một project: `install.py remove <path>` hoặc xoá `.agent_tasks.json`.
-- Chạy dashboard tay: `uv run --project . agent-tasks-dashboard`.
+- Chạy dashboard ở foreground (để gỡ lỗi): `uv run --project . agent-tasks-dashboard`; log ở `dashboard.log` trong thư mục dữ liệu.

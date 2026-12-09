@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import sqlite3
+import subprocess
+import sys
 import time
+import webbrowser
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
@@ -30,6 +34,97 @@ def load_config() -> dict:
     if os.environ.get("AGENT_TASKS_DB"):
         cfg["db"] = os.environ["AGENT_TASKS_DB"]
     return cfg
+
+
+def dashboard_url(cfg: dict | None = None) -> str:
+    return f"http://127.0.0.1:{int((cfg or load_config()).get('dashboard_port', 8765))}"
+
+
+def _port_open(port: int) -> bool:
+    with socket.socket() as s:
+        s.settimeout(0.2)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def ensure_dashboard(cfg: dict | None = None, wait: float = 0.0, open_browser: bool = False) -> dict:
+    """Bật dashboard nếu chưa chạy (tiến trình tách rời, sống tiếp sau khi tiến trình gọi thoát).
+    wait = số giây chờ cổng lên; open_browser = mở trình duyệt khi đã lên."""
+    cfg = cfg or load_config()
+    port = int(cfg.get("dashboard_port", 8765))
+    url = dashboard_url(cfg)
+    started = False
+    if not _port_open(port):
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        log = open(DATA_DIR / "dashboard.log", "a", encoding="utf-8")
+        if os.name == "nt":  # Windows: tách hẳn khỏi tiến trình cha, không mở cửa sổ console
+            detach = {"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+                      | subprocess.CREATE_NO_WINDOW}
+        else:
+            detach = {"start_new_session": True}
+        subprocess.Popen([sys.executable, "-m", "agent_tasks.dashboard"], cwd=ROOT, stdout=log, stderr=log,
+                         stdin=subprocess.DEVNULL, **detach)
+        started = True
+        deadline = time.time() + wait
+        while time.time() < deadline and not _port_open(port):
+            time.sleep(0.2)
+    running = _port_open(port)
+    opened = bool(open_browser and running and webbrowser.open(url))
+    return {"url": url, "running": running, "started": started, "browser_opened": opened}
+
+
+def _is_our_dashboard(url: str) -> bool:
+    import urllib.request
+    try:
+        with urllib.request.urlopen(url + "/", timeout=2) as r:
+            head = r.read(4096)
+            # tiêu đề cũ "agent_tasks": để vẫn tắt được dashboard bản cũ đang chạy khi update
+            return b"<title>Agent Tasks</title>" in head or b"<title>agent_tasks</title>" in head
+    except OSError:
+        return False
+
+
+def _listen_pids(port: int) -> set[int]:
+    """PID đang nghe cổng (chỉ thư viện chuẩn + lệnh có sẵn của hệ điều hành)."""
+    pids: set[int] = set()
+    try:
+        if os.name == "nt":
+            out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True).stdout
+            for line in out.splitlines():
+                f = line.split()
+                if len(f) >= 5 and f[3] == "LISTENING" and f[1].rsplit(":", 1)[-1] == str(port):
+                    pids.add(int(f[4]))
+        else:
+            out = subprocess.run(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-t"],
+                                 capture_output=True, text=True).stdout
+            pids.update(int(x) for x in out.split() if x.isdigit())
+    except (OSError, ValueError):
+        pass
+    return pids
+
+
+def stop_dashboard(cfg: dict | None = None) -> dict:
+    """Tắt dashboard đang chạy (chỉ khi tiến trình trên cổng đúng là dashboard agent_tasks)."""
+    cfg = cfg or load_config()
+    port = int(cfg.get("dashboard_port", 8765))
+    url = dashboard_url(cfg)
+    if not _port_open(port):
+        return {"url": url, "was_running": False, "stopped": True}
+    if not _is_our_dashboard(url):
+        return {"url": url, "was_running": True, "stopped": False,
+                "error": f"cổng {port} đang bị chương trình khác dùng — không tắt"}
+    pids = _listen_pids(port)
+    if not pids:
+        return {"url": url, "was_running": True, "stopped": False,
+                "error": "không tìm được tiến trình đang giữ cổng (cần lệnh lsof trên macOS/Linux)"}
+    for pid in pids:
+        try:
+            os.kill(pid, 15)  # SIGTERM; trên Windows là TerminateProcess
+        except OSError:
+            pass
+    deadline = time.time() + 5
+    while time.time() < deadline and _port_open(port):
+        time.sleep(0.2)
+    return {"url": url, "was_running": True, "stopped": not _port_open(port), "pids": sorted(pids)}
 
 
 def save_config(cfg: dict):

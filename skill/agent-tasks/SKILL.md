@@ -5,7 +5,9 @@ description: Quy trình bắt buộc quản lý task qua MCP agent_tasks (mọi 
 
 # agent-tasks
 
-Sổ điều phối chung cho mọi phiên Claude (nhiều terminal, worktree, subagent). Dashboard: http://127.0.0.1:8765 (cổng theo config). `repo` của plan = tên project trong khối [agent_tasks] đầu phiên.
+Sổ điều phối chung cho mọi phiên Claude (nhiều terminal, worktree, subagent). Dashboard: http://127.0.0.1:8765 (cổng theo config); user nói "mở dashboard" → gọi `dashboard_open` rồi đưa url.
+`repo` của plan = tên project trong khối [agent_tasks] đầu phiên. Không có khối đó (Codex, hoặc hook chưa chạy) → dùng
+tên thư mục gốc của repo (gốc git), cũng là giá trị mặc định khi bỏ trống `repo`.
 
 ## 1. Lập plan (từ research / plan / spec)
 
