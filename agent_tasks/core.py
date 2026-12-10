@@ -204,7 +204,7 @@ CREATE TABLE IF NOT EXISTS tasks(
   key TEXT, title TEXT NOT NULL, description TEXT, acceptance TEXT, repo TEXT,
   scope TEXT DEFAULT '[]', priority INTEGER DEFAULT 2, status TEXT NOT NULL DEFAULT 'todo',
   progress INTEGER DEFAULT 0, owner TEXT, session_id TEXT, blocked_reason TEXT,
-  summary TEXT, outputs TEXT DEFAULT '[]', assignee TEXT DEFAULT 'agent', docs TEXT DEFAULT '[]', due_at REAL,
+  summary TEXT, outputs TEXT DEFAULT '[]', assignee TEXT DEFAULT 'agent', docs TEXT DEFAULT '[]', due_at REAL, start_at REAL,
   created_at REAL, started_at REAL, updated_at REAL, finished_at REAL, last_event_at REAL);
 CREATE TABLE IF NOT EXISTS deps(
   task_id INTEGER NOT NULL REFERENCES tasks(id), depends_on INTEGER NOT NULL REFERENCES tasks(id),
@@ -241,7 +241,7 @@ _DUE_FMTS = ("%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M", "%Y-%m-%d", "%d/%m/%Y %H:%M", "
              "%d-%m-%Y", "%d.%m.%Y")
 
 
-def parse_due(v) -> float | None:
+def parse_due(v, start=False) -> float | None:
     """Hạn chót → timestamp. Nhận '2026-12-25', '2026-12-25 17:00', ISO, '25/12', '25/12/2026 17:00', số giây.
     Chỉ có ngày → 23:59 ngày đó (giờ VN). Không có năm → năm nay (đã qua > 6 tháng thì sang năm).
     '' / 'none' / 'clear' → None (xoá hạn)."""
@@ -257,7 +257,7 @@ def parse_due(v) -> float | None:
         except ValueError:
             continue
         if "%H" not in f:
-            dt = dt.replace(hour=23, minute=59)
+            dt = dt.replace(hour=0, minute=0) if start else dt.replace(hour=23, minute=59)
         if "%Y" not in f:
             dt = dt.replace(year=datetime.now(TZ).year)
             if dt.replace(tzinfo=TZ).timestamp() < now() - 180 * 86400:
@@ -280,6 +280,18 @@ def fmt_due(ts: float | None) -> str | None:
     return d.strftime("%Y-%m-%d") if (d.hour, d.minute) == (23, 59) else d.strftime("%Y-%m-%d %H:%M")
 
 
+def parse_start(v) -> float | None:
+    """Ngày bắt đầu dự kiến → timestamp. Cùng định dạng parse_due; chỉ có ngày → 00:00 ngày đó."""
+    return parse_due(v, start=True)
+
+
+def fmt_start(ts: float | None) -> str | None:
+    if not ts:
+        return None
+    d = datetime.fromtimestamp(ts, TZ)
+    return d.strftime("%Y-%m-%d") if (d.hour, d.minute) == (0, 0) else d.strftime("%Y-%m-%d %H:%M")
+
+
 def connect(path: str | None = None) -> sqlite3.Connection:
     path = path or load_config()["db"]
     Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -290,7 +302,8 @@ def connect(path: str | None = None) -> sqlite3.Connection:
     con.execute("PRAGMA foreign_keys=ON")
     con.executescript(SCHEMA)
     cols = {r[1] for r in con.execute("PRAGMA table_info(tasks)")}
-    for col, ddl in (("assignee", "TEXT DEFAULT 'agent'"), ("docs", "TEXT DEFAULT '[]'"), ("due_at", "REAL")):  # nâng cấp DB cũ
+    for col, ddl in (("assignee", "TEXT DEFAULT 'agent'"), ("docs", "TEXT DEFAULT '[]'"), ("due_at", "REAL"),
+                     ("start_at", "REAL")):  # nâng cấp DB cũ
         if col not in cols:
             try:
                 con.execute(f"ALTER TABLE tasks ADD COLUMN {col} {ddl}")
@@ -499,6 +512,7 @@ def task_dict(con, r: sqlite3.Row, detail=False) -> dict:
     d["due"] = fmt_due(due)
     d["due_from"] = src  # None = hạn riêng của task; 'T<id>' = lấy từ task cha / task con
     d["due_own"] = fmt_due(r["due_at"])
+    d["start"] = fmt_start(r["start_at"])  # bắt đầu dự kiến (kế hoạch); khác started = lúc bắt đầu thật
     d["due_state"] = _due_state(due, r["status"])
     d["due_in_h"] = round((due - now()) / 3600, 1) if due is not None else None
     d["has_children"] = bool(con.execute("SELECT 1 FROM tasks WHERE parent_id=? LIMIT 1", (r["id"],)).fetchone())
@@ -546,7 +560,7 @@ def _repo_path(con, repo) -> str | None:
 
 def create_plan(con, title, goal=None, source=None, repo=None, tasks=None, actor=None) -> dict:
     """tasks: [{key,title,description,acceptance,parent,depends_on:[key|T<id>],scope:[path],priority,repo,
-    assignee:'agent'|'human', docs:[path|url], due:'YYYY-MM-DD [HH:MM]'|'DD/MM'}]"""
+    assignee:'agent'|'human', docs:[path|url], start/due:'YYYY-MM-DD [HH:MM]'|'DD/MM'}]"""
     tasks = tasks or []
     with tx(con):
         ts = now()
@@ -571,11 +585,12 @@ def _insert_tasks(con, plan_id, tasks, default_repo, actor):
             raise TaskError(f"task #{i} thiếu title")
         cur = con.execute(
             "INSERT INTO tasks(plan_id,key,title,description,acceptance,repo,scope,priority,assignee,docs,due_at,"
-            "created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "start_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (plan_id, t.get("key"), t["title"], t.get("description"), t.get("acceptance"),
              t.get("repo") or default_repo, json.dumps(t.get("scope") or [], ensure_ascii=False),
              int(t.get("priority") or 2), norm_assignee(t.get("assignee")),
-             json.dumps(t.get("docs") or [], ensure_ascii=False), parse_due(t.get("due")), ts, ts))
+             json.dumps(t.get("docs") or [], ensure_ascii=False), parse_due(t.get("due")),
+             parse_start(t.get("start")), ts, ts))
         keymap[t.get("key") or f"#{i}"] = cur.lastrowid
         _event(con, cur.lastrowid, plan_id, "created", t["title"], actor=actor)
 
@@ -609,7 +624,7 @@ def add_tasks(con, plan_id, tasks, actor=None) -> dict:
 
 def update_task(con, task_id, actor=None, **f) -> dict:
     """Sửa thông tin (không đổi trạng thái thực thi): title, description, acceptance, priority, scope, parent,
-    assignee, docs (thay toàn bộ), add_docs, due ('' = xoá hạn), add_depends_on, remove_depends_on."""
+    assignee, docs (thay toàn bộ), add_docs, due ('' = xoá hạn), start ('' = xoá), add_depends_on, remove_depends_on."""
     task_id = tid(task_id)
     with tx(con):
         r = _task_row(con, task_id)
@@ -624,6 +639,9 @@ def update_task(con, task_id, actor=None, **f) -> dict:
         if f.get("due") is not None:
             sets.append("due_at=?")
             vals.append(parse_due(f["due"]))
+        if f.get("start") is not None:
+            sets.append("start_at=?")
+            vals.append(parse_start(f["start"]))
         if f.get("assignee") is not None:
             sets.append("assignee=?")
             vals.append(norm_assignee(f["assignee"]))

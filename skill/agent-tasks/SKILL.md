@@ -34,6 +34,8 @@ Không có tool `upgrade_software` (bản cũ) ⇒ chạy `python3 <thư mục r
    - `due` = hạn chót (`"YYYY-MM-DD"`, `"YYYY-MM-DD HH:MM"` hoặc `"DD/MM"`; chỉ ngày = hết ngày đó, giờ VN) — chỉ đặt khi
      user/tài liệu nêu hạn, không tự bịa. Task con không có hạn riêng thì theo hạn task cha. Hạn đang ghi trong tiêu đề
      ("hạn 25/12", "trước 18/12") → chuyển sang `task_update(due=…)` khi động tới task đó. Quá hạn tự lên mục Cần chú ý.
+   - `start` = ngày bắt đầu dự kiến (cùng định dạng `due`; chỉ ngày = 00:00) — đặt khi plan/lịch có mốc bắt đầu, để
+     Gantt vẽ đoạn kế hoạch `start → due`. Không có thì task chưa bắt đầu chỉ hiện ◆ hạn. Sửa bằng `task_update(start=…)`.
    - `docs` = tài liệu sinh ra task hoặc liên đới (spec, plan, research, issue, link) để rà soát lại khi cần —
      đường dẫn tương đối theo gốc repo hoặc URL. `source` của plan tự hiện kèm, không cần lặp lại.
 3. `plan_create(title, source=<đường dẫn tài liệu>, repo, tasks=[...])` một lần.

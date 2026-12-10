@@ -125,14 +125,14 @@ aside .arail .n{writing-mode:horizontal-tb;background:#fde3e3;color:#a12d2d;bord
 .gwrap{position:relative;width:max-content;min-width:100%}
 .grow{display:flex;height:30px;border-bottom:1px solid #f0f2f5}.grow:hover .gl,.grow:hover .gt{background:#f7f9fc}
 .gl{position:sticky;left:0;z-index:3;width:270px;flex:none;background:#fff;border-right:1px solid var(--line);padding:0 8px;display:flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden;cursor:pointer}
-.gl .gid{color:var(--mut);font-size:11px;flex:none}.gl .gtt{overflow:hidden;text-overflow:ellipsis}.gl .who{flex:none}
+.gl .gid{color:var(--mut);font-size:11px;flex:none;width:36px}.gl .gtt{overflow:hidden;text-overflow:ellipsis}.gl .who{flex:none;width:62px;justify-content:center;margin-right:2px}
 .gt{position:relative;flex:none;overflow:hidden}
 .ghd{position:sticky;top:0;z-index:4;height:34px;background:#fff;border-bottom:1px solid var(--line)}.ghd .gl{z-index:5;font-weight:650;color:var(--mut);font-size:11.5px;cursor:default}
 .ghd .gt span{position:absolute;bottom:5px;font-size:11px;color:var(--mut);white-space:nowrap;transform:translateX(3px)}.ghd .gt span.day{color:var(--ink);font-weight:600}
 .gplan{height:28px;background:#eef0f4}.gplan .gl{background:#eef0f4;font-weight:650;cursor:default}.gplan .gt{background:#eef0f4}
 .ggrid{position:absolute;top:0;bottom:0;pointer-events:none;z-index:1}.ggrid i{position:absolute;top:0;bottom:0;border-left:1px solid #eef0f4}.ggrid i.day{border-left-color:#dfe3ea}
 .ggrid b{position:absolute;top:0;bottom:0;border-left:2px solid var(--red);opacity:.7}.ghd .gt span.gnow{bottom:auto;top:2px;transform:translateX(-50%);background:var(--red);color:#fff;font-size:10px;padding:0 5px;border-radius:3px;font-weight:600;z-index:1}
-.gbar{position:absolute;top:7px;height:16px;border-radius:4px;z-index:2;cursor:pointer;min-width:3px}.gbar.ghost{background:transparent!important;border:1.5px dashed #b6bdcb;top:8px;height:14px}
+.gbar{position:absolute;top:7px;height:16px;border-radius:4px;z-index:2;cursor:pointer;min-width:3px}.gbar.ghost{background:transparent!important;border:1.5px dashed #b6bdcb;top:8px;height:14px}.gbar.gpl{background:#e6eaf1!important;border:1px solid #cfd5e0;top:5px;height:20px;z-index:1;cursor:default}
 .gbar i{position:absolute;left:0;top:0;bottom:0;background:#0002;border-radius:4px 0 0 4px}
 .glab{position:absolute;top:7px;font-size:11px;color:var(--mut);white-space:nowrap;z-index:2;line-height:16px;pointer-events:none}
 .gdue{position:absolute;top:9px;width:11px;height:11px;transform:translateX(-5.5px) rotate(45deg);background:#8a93a6;z-index:2;border-radius:2px}.gdue.soon{background:#fbb315}.gdue.overdue{background:var(--red)}
@@ -270,7 +270,7 @@ const EN={'Tổng quan':'Overview','Bảng task':'Task board','Nhật ký':'Log'
  'Ẩn cột Cần chú ý để rộng chỗ cho bảng / sơ đồ':'Hide the Needs attention panel to give the board / map more room','Cột':'Columns','Sơ đồ':'Map','Đợt':'Wave','song song':'in parallel',
  'Mỗi cột là một đợt: task cùng cột chạy song song được':'Each column is a wave: tasks in the same column can run in parallel',
  'mũi tên: làm trước → làm sau':'arrow: do first → do next','Rê chuột vào task để sáng chuỗi phụ thuộc':'Hover a task to light up its dependency chain','Sắp đến hạn':'Due soon','sắp đến hạn':'due soon','quá hạn':'overdue','Quá hạn':'Overdue',
- 'còn':'due in','ngày':'d','Hạn':'Due','theo':'from','Xoá hạn':'Clear due date','sắp đến hạn (≤ 2 ngày)':'due within 2 days','Tìm task… ( / )':'Search tasks… ( / )','Xoá':'Clear','Không có task khớp':'No matching tasks','Đang mở':'Open','Tất cả task đang mở':'All open tasks','Không có plan khớp':'No matching plans',
+ 'còn':'due in','ngày':'d','Hạn':'Due','Dự kiến':'Planned','Dự kiến bắt đầu':'Planned start','theo':'from','Xoá hạn':'Clear due date','sắp đến hạn (≤ 2 ngày)':'due within 2 days','Tìm task… ( / )':'Search tasks… ( / )','Xoá':'Clear','Không có task khớp':'No matching tasks','Đang mở':'Open','Tất cả task đang mở':'All open tasks','Không có plan khớp':'No matching plans',
  'Đã đóng':'Closed','đã đóng':'closed','Thu gọn':'Collapse','Mở danh sách plan':'Show plan list','ok':'ok',
  'Cái gì?':'What?','Tại sao?':'Why?','Cần làm gì?':'To do?','Đã xử lý':'Resolved','Ẩn':'Hide',
  'Đánh dấu đã xử lý / hết hiệu lực':'Mark resolved / no longer relevant','Ẩn đến khi có diễn biến mới':'Hide until something changes',
@@ -313,6 +313,7 @@ function dueText(t){if(!t.due)return'';if(t.due_state==='overdue')return L('quá
  if(t.due_state==='soon')return L('còn')+' '+spanH(t.due_in_h);return '📅 '+dueShort(t.due)}
 function dueTag(t){if(!t.due)return'';const tip=L('Hạn')+': '+t.due+(t.due_from?' ('+L('theo')+' '+t.due_from+')':'');
  return `<span class="tag due ${t.due_state||''}" title="${esc(tip)}">${esc(dueText(t))}</span>`}
+async function saveStart(id){await post(`/api/task/${id}/start`,{start:$('#stD').value||''});renderT(id)}
 async function saveDue(id){const d=$('#dueD').value,tm=$('#dueT').value;await post(`/api/task/${id}/due`,{due:d?(tm?d+' '+tm:d):''});renderT(id)}
 /* ───────── Sơ đồ phụ thuộc: cột = đợt (cùng cột chạy song song được), mũi tên = phụ thuộc ───────── */
 let bview=localStorage.getItem('atBView')||'cols',mapSig='',MAP=null,mapCur=null;
@@ -413,7 +414,9 @@ enablePan($('#mapBox'),'.mnode,a,button,input');
    khung nét đứt = chưa bắt đầu (kéo tới hạn nếu có); thu phóng −/+/Vừa khung, kéo để pan ───────── */
 let gSig='',gPxH=null,gFitPx=null,NOW=Date.now()/1000;
 const G_COL={done:'#0aac23',in_progress:'#257de0',blocked:'#fbb315',failed:'#dc3c3d',paused:'#f18a59',cancelled:'#c4cad6'};
-const dueTs=d=>{if(!d)return null;const [a,b]=d.split(' '),[y,m,dd]=a.split('-').map(Number),[hh,mm]=(b||'23:59').split(':').map(Number);return new Date(y,m-1,dd,hh,mm).getTime()/1000};
+const dueTs=(d,def)=>{if(!d)return null;const [a,b]=d.split(' '),[y,m,dd]=a.split('-').map(Number),[hh,mm]=(b||def||'23:59').split(':').map(Number);return new Date(y,m-1,dd,hh,mm).getTime()/1000};
+/* kế hoạch: bắt đầu dự kiến → hạn (không có hạn: 1 ngày) */
+function gPlan(t){const s=dueTs(t.start,'00:00');if(!s)return null;const d=dueTs(t.due);return [s,Math.max(d&&d>s?d:s+86400,s)]}
 const fmtDur=s=>{const h=s/3600;return h<1?Math.max(1,Math.round(h*60))+' '+L('phút'):h<24?(+h.toFixed(h<10?1:0))+' '+L('giờ'):(+(h/24).toFixed(1))+' '+L('ngày')};
 const p2=n=>String(n).padStart(2,'0'),fmtT=s=>{const d=new Date(s*1000);return `${p2(d.getDate())}/${p2(d.getMonth()+1)} ${p2(d.getHours())}:${p2(d.getMinutes())}`};
 function gSpan(t){const x=t.ts||{},st=t.status;
@@ -431,9 +434,9 @@ function renderGantt(all,show,wf){
  if(sig===gSig)return;const first=!gSig;gSig=sig;
  if(!rows.length){box.innerHTML=`<div class=empty>${L('Chưa có task')}</div>`;return}
  // khoảng thời gian cần vẽ
- let lo=Infinity,hi=NOW;rows.forEach(t=>{const sp=gSpan(t),d=dueTs(t.due);if(sp){lo=Math.min(lo,sp[0]);hi=Math.max(hi,sp[1])}else lo=Math.min(lo,(t.ts||{}).c||NOW);if(d){lo=Math.min(lo,d);hi=Math.max(hi,d)}});
+ let lo=Infinity,hi=NOW;rows.forEach(t=>{const sp=gSpan(t),d=dueTs(t.due),pl=gPlan(t);if(pl){lo=Math.min(lo,pl[0]);hi=Math.max(hi,pl[1])}if(sp){lo=Math.min(lo,sp[0]);hi=Math.max(hi,sp[1])}else if(!pl)lo=Math.min(lo,(t.ts||{}).c||NOW);if(d){lo=Math.min(lo,d);hi=Math.max(hi,d)}});
  if(!isFinite(lo))lo=NOW-3600;let rng=Math.max(hi-lo,3*3600);lo-=rng*.03;hi+=rng*.04;rng=hi-lo;
- const avail=Math.max(300,box.clientWidth-274);gFitPx=(avail-120)/(rng/3600);const pxh=gPxH||gFitPx,W=Math.max(avail,Math.floor(rng/3600*pxh)+120),X=s=>(s-lo)/3600*pxh;hi=lo+W/pxh*3600; // chừa 120px bên phải cho nhãn
+ const avail=Math.max(300,box.clientWidth-274);gFitPx=(avail-60)/(rng/3600);const pxh=gPxH||gFitPx,W=Math.max(avail,Math.floor(rng/3600*pxh)+60),X=s=>(s-lo)/3600*pxh;hi=lo+W/pxh*3600; // chừa 60px bên phải cho nhãn ngắn
  // vạch chia: chọn bước để 2 vạch cách nhau ≥ 70px, neo theo nửa đêm giờ máy
  const step=[1,2,3,6,12,24,48,168,336,720].find(h=>h*pxh>=70)||1440;
  const d0=new Date(lo*1000);d0.setHours(0,0,0,0);let ticks='',grid='',prevDay='';
@@ -446,17 +449,18 @@ function renderGantt(all,show,wf){
  Object.entries(lanes).sort((a,b)=>+b[0].slice(1)-+a[0].slice(1)).forEach(([pid,ts])=>{const P=PLANS.find(p=>p.id===pid);
   if(!plan)h+=`<div class="grow gplan"><div class=gl>${pid} ${esc(P?P.title:'')}</div><div class=gt style="width:${W}px"></div></div>`;
   // thứ tự: đã bắt đầu theo giờ bắt đầu, chưa bắt đầu theo đợt rồi theo mã
-  const k=t=>{const sp=gSpan(t);return sp?[0,sp[0]]:[1,M.lv[t.id]*1e6+ +t.id.slice(1)]};
+  const k=t=>{const sp=gSpan(t),pl=gPlan(t);return sp?[0,sp[0]]:pl?[1,pl[0]]:[2,M.lv[t.id]*1e6+ +t.id.slice(1)]};
   ts.sort((a,b)=>{const x=k(a),y=k(b);return x[0]-y[0]||x[1]-y[1]}).forEach(t=>{TK[t.id]=t;
-   const sp=gSpan(t),d=dueTs(t.due),c=G_COL[t.status]||'#84b9f3';let bar='',lab='',tip=[`${t.id} · ${t.title}`,`${stName(t.status==='todo'&&t.ready?'ready':t.status==='todo'?'waiting':t.status)}`];
+   const sp=gSpan(t),d=dueTs(t.due),pl=gPlan(t),c=G_COL[t.status]||'#84b9f3';let bar='',lab='',tip=[`${t.id} · ${t.title}`,`${stName(t.status==='todo'&&t.ready?'ready':t.status==='todo'?'waiting':t.status)}`];
+   if(pl){const x=X(pl[0]);bar=`<div class="gbar ${sp?'gpl':'ghost'}" style="left:${x}px;width:${Math.max(4,X(pl[1])-x)}px"></div>`;tip.push(`${L('Dự kiến')}: ${fmtT(pl[0])} → ${t.due?fmtT(pl[1]):'?'}`)}
    if(sp){const [s,e]=sp,x=X(s),w=Math.max(3,X(e)-x);
-    bar=`<div class=gbar style="left:${x}px;width:${w}px;background:${c}">${t.status==='in_progress'?`<i style="width:${t.progress||0}%"></i>`:''}</div>`;
-    lab=(t.status==='in_progress'?(t.progress||0)+'% · ':'')+fmtDur(e-s)+(t.status==='blocked'&&t.blocked_reason?' · '+t.blocked_reason:'');
+    bar+=`<div class=gbar style="left:${x}px;width:${w}px;background:${c}">${t.status==='in_progress'?`<i style="width:${t.progress||0}%"></i>`:''}</div>`;
+    // nhãn trên trục chỉ giữ con số ngắn; lý do chặn, mốc giờ… nằm ở tooltip
+    lab=`<span class=glab style="left:${x+w+6}px">${t.status==='in_progress'?(t.progress||0)+'%':esc(fmtDur(e-s))}</span>`;
     tip.push(`${L('Bắt đầu')}: ${fmtT(s)}`,t.status==='in_progress'?`${L('Đã chạy')}: ${fmtDur(e-s)} · ${t.progress||0}%`:`${L('Kết thúc')}: ${fmtT(e)} (${fmtDur(e-s)})`);
-    lab=`<span class=glab style="left:${x+w+6}px">${esc(lab)}</span>`}
-   else{const x=X(NOW),w=d&&d>NOW?X(d)-x:0;
-    if(w>4)bar=`<div class="gbar ghost" style="left:${x}px;width:${w}px"></div>`;
-    lab=`<span class=glab style="left:${x+Math.max(w,0)+(d?10:4)}px">${esc(L('chưa bắt đầu')+((t.waiting_on||[]).length?' · '+L('chờ')+' '+t.waiting_on.join(', '):''))}</span>`}
+    if(t.status==='blocked'&&t.blocked_reason)tip.push(t.blocked_reason)}
+   else if(!pl){const x=X(NOW),w=d&&d>NOW?X(d)-x:0;if(w>4)bar=`<div class="gbar ghost" style="left:${x}px;width:${w}px"></div>`}
+   if(!sp&&(t.waiting_on||[]).length)tip.push(`${L('chờ')} ${t.waiting_on.join(', ')}`);
    if(d)tip.push(`${L('Hạn')}: ${t.due}`);
    h+=`<div class=grow onclick="openT('${t.id}')" title="${esc(tip.join('\n'))}"><div class=gl><span class=gid>${t.id}</span>${who(t)}<span class=gtt>${hl(t.title)}</span></div><div class=gt style="width:${W}px">${bar}${d?`<i class="gdue ${t.due_state||''}" style="left:${X(d)}px"></i>`:''}${lab}</div></div>`})});
  const sl=box.scrollLeft,stp=box.scrollTop;box.innerHTML=h+'</div>';
@@ -524,6 +528,7 @@ async function openT(id){openTask=id;renderT(id,true)}
 async function renderT(id){const t=await (await fetch('/api/task/'+id)).json();TK[t.id]=t;const P=$('#panel');P.classList.add('open');
  P.innerHTML=`<button class=x onclick="closeP()">×</button><h2>${t.id} · ${stName(t.status)} · ${t.progress}%</h2><h3 style="margin:4px 0">${esc(t.title)}</h3>
  <p style="margin:6px 0">${who(t,true)}${t.assignee==='human'?` <span class=muted>${L('việc của Người — agent không tự nhận')}</span>`:''}</p>
+ <div class=dueRow><b>🚩 ${L('Dự kiến bắt đầu')}</b><input type=date id=stD value="${t.start?t.start.slice(0,10):''}" onchange="saveStart('${t.id}')">${t.start?`<button onclick="$('#stD').value='';saveStart('${t.id}')">${L('Xoá')}</button>`:''}</div>
  <div class=dueRow><b>📅 ${L('Hạn')}</b><input type=date id=dueD value="${t.due_own?t.due_own.slice(0,10):''}" onchange="saveDue('${t.id}')"><input type=time id=dueT value="${t.due_own&&t.due_own.length>10?t.due_own.slice(11,16):''}" onchange="saveDue('${t.id}')">${t.due_own?`<button onclick="$('#dueD').value='';saveDue('${t.id}')">${L('Xoá hạn')}</button>`:''}${dueTag(t)}${t.due&&t.due_from?`<span class=muted>${L('theo')} ${t.due_from}</span>`:''}</div>
  <div class=muted>${t.plan_id||''} ${t.parent_id?'· '+L('cha')+' '+t.parent_id:''} · ${L('người làm')} ${esc(t.owner||'-')} · ${L('ưu tiên')} ${t.priority}</div>
  <p class=muted>${L('Bắt đầu')} ${t.started||'-'} · ${L('Xong')} ${t.finished||'-'}</p>

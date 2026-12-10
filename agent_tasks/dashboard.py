@@ -98,7 +98,7 @@ class H(BaseHTTPRequestHandler):
                 return self._send(400, {"error": str(e)})
             finally:
                 con.close()
-        m = re.fullmatch(r"/api/task/(T?\d+)/(status|note|priority|assignee|due)", urlparse(self.path).path)
+        m = re.fullmatch(r"/api/task/(T?\d+)/(status|note|priority|assignee|due|start)", urlparse(self.path).path)
         if not m:
             return self._send(404, {"error": "not found"})
         con = core.connect()
@@ -110,6 +110,8 @@ class H(BaseHTTPRequestHandler):
                 r = core.note(con, t, body["message"], actor="dashboard")
             elif act == "due":
                 r = core.update_task(con, t, actor="dashboard", due=body.get("due") or "")
+            elif act == "start":
+                r = core.update_task(con, t, actor="dashboard", start=body.get("start") or "")
             elif act == "assignee":
                 r = core.update_task(con, t, actor="dashboard", assignee=body["assignee"])
             else:
