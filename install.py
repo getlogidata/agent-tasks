@@ -138,16 +138,41 @@ def _install_skill(dst=None):
         return "bản chép (không tạo được symlink — sửa skill thì chạy lại install.py)"
 
 
+def _free_locked_exes():
+    """Windows: không ghi đè được .exe đang chạy (MCP server bản cũ của phiên Claude/Codex đang mở),
+    nhưng đổi tên được → đổi tên để uv sync ghi bản mới; bản cũ dọn ở lần sau khi không còn ai giữ."""
+    if os.name != "nt":
+        return
+    scripts = ROOT / ".venv" / "Scripts"
+    for old in scripts.glob("agent-tasks-*.exe.old-*"):
+        try:
+            old.unlink()
+        except OSError:
+            pass
+    for exe in scripts.glob("agent-tasks-*.exe"):
+        try:
+            exe.rename(exe.with_name(f"{exe.name}.old-{int(time.time())}"))
+        except OSError:
+            pass
+
+
 def _uv_sync():
     """Trả về cờ uv cần thêm. Lỗi SSL (proxy/antivirus chặn chứng chỉ) → thử lại dùng kho chứng chỉ hệ thống."""
+    _free_locked_exes()
     cmd = [UV, "sync", "-q", "--project", str(ROOT)]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode == 0:
         return []
-    if subprocess.run(cmd + ["--native-tls"]).returncode == 0:
+    r2 = subprocess.run(cmd + ["--native-tls"], capture_output=True, text=True)
+    if r2.returncode == 0:
         print("uv sync: dùng --native-tls (kho chứng chỉ hệ thống)")
         return ["--native-tls"]
-    sys.exit(f"uv sync lỗi:\n{r.stderr}")
+    sys.exit(f"uv sync lỗi (chưa thay đổi gì):\n{r2.stderr or r.stderr}")
+
+
+def _mcp_cmd(uv_flags):
+    # chạy bằng `python -m` thay cho agent-tasks-mcp.exe: không giữ khoá file .exe nên update không vướng
+    return ["uv", "run", "--quiet", *uv_flags, "--project", str(ROOT), "python", "-m", "agent_tasks.server"]
 
 
 def install(uninstall=False):
@@ -158,6 +183,7 @@ def install(uninstall=False):
             sys.exit(f"thiếu lệnh '{t}' trong PATH")
     claude, UV = tools["claude"], tools["uv"]  # đường dẫn đầy đủ: Windows không tự tìm claude.cmd
     py = None if uninstall else find_python()
+    uv_flags = None if uninstall else _uv_sync()  # trước mọi bước gỡ: lỗi thì dừng khi chưa đụng gì
     _remove_skill()  # trước khi sửa settings: dừng sớm nếu thư mục skill là của người khác
     cfg = json.loads(SETTINGS.read_text(encoding="utf-8")) if SETTINGS.exists() else {}
     if SETTINGS.exists():
@@ -176,9 +202,7 @@ def install(uninstall=False):
     subprocess.run([claude, "mcp", "remove", "-s", "user", "agent_tasks"], capture_output=True)
     if uninstall:
         return print("đã gỡ (giữ config + DB)")
-    uv_flags = _uv_sync()
-    subprocess.run([claude, "mcp", "add", "-s", "user", "agent_tasks", "--",
-                    "uv", "run", "--quiet", *uv_flags, "--project", str(ROOT), "agent-tasks-mcp"], check=True)
+    subprocess.run([claude, "mcp", "add", "-s", "user", "agent_tasks", "--", *_mcp_cmd(uv_flags)], check=True)
     skill_mode = _install_skill()
     _migrate_old()
     if not core.CONFIG_PATH.exists():
@@ -198,13 +222,12 @@ def install_codex(uninstall=False):
         if not p:
             sys.exit(f"thiếu lệnh '{t}' trong PATH")
     codex, UV = tools["codex"], tools["uv"]
+    uv_flags = None if uninstall else _uv_sync()
     _remove_skill(CODEX_SKILL_DST)
     subprocess.run([codex, "mcp", "remove", "agent_tasks"], capture_output=True)
     if uninstall:
         return print("đã gỡ khỏi Codex (giữ config + DB)")
-    uv_flags = _uv_sync()
-    subprocess.run([codex, "mcp", "add", "agent_tasks", "--",
-                    "uv", "run", "--quiet", *uv_flags, "--project", str(ROOT), "agent-tasks-mcp"], check=True)
+    subprocess.run([codex, "mcp", "add", "agent_tasks", "--", *_mcp_cmd(uv_flags)], check=True)
     skill_mode = _install_skill(CODEX_SKILL_DST)
     _migrate_old()
     if not core.CONFIG_PATH.exists():
