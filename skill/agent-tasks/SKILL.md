@@ -31,6 +31,9 @@ Không có tool `upgrade_software` (bản cũ) ⇒ chạy `python3 <thư mục r
    - `assignee`: `"agent"` (mặc định, 🤖 AI Agent làm) hoặc `"human"` (👤 Người làm — việc agent không tự làm được:
      duyệt, đăng nhập/cấp quyền, quyết định, thao tác tay trên giao diện…). Agent không nhận task `human`
      (`task_next` bỏ qua, `task_start` từ chối); khi Người làm xong, họ đánh dấu xong trên dashboard.
+   - `due` = hạn chót (`"YYYY-MM-DD"`, `"YYYY-MM-DD HH:MM"` hoặc `"DD/MM"`; chỉ ngày = hết ngày đó, giờ VN) — chỉ đặt khi
+     user/tài liệu nêu hạn, không tự bịa. Task con không có hạn riêng thì theo hạn task cha. Hạn đang ghi trong tiêu đề
+     ("hạn 25/12", "trước 18/12") → chuyển sang `task_update(due=…)` khi động tới task đó. Quá hạn tự lên mục Cần chú ý.
    - `docs` = tài liệu sinh ra task hoặc liên đới (spec, plan, research, issue, link) để rà soát lại khi cần —
      đường dẫn tương đối theo gốc repo hoặc URL. `source` của plan tự hiện kèm, không cần lặp lại.
 3. `plan_create(title, source=<đường dẫn tài liệu>, repo, tasks=[...])` một lần.

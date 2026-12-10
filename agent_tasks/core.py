@@ -24,6 +24,7 @@ TZ = timezone(timedelta(hours=7))
 STATUSES = ("todo", "in_progress", "paused", "blocked", "done", "failed", "cancelled")
 OPEN = ("todo", "in_progress", "paused", "blocked", "failed")
 CLOSED = ("done", "cancelled")
+DUE_SOON_H = 48  # còn ≤ 48 giờ = "sắp đến hạn"
 ASSIGNEES = ("agent", "human")  # ai làm task: AI Agent (mặc định) hay Người
 
 
@@ -203,7 +204,7 @@ CREATE TABLE IF NOT EXISTS tasks(
   key TEXT, title TEXT NOT NULL, description TEXT, acceptance TEXT, repo TEXT,
   scope TEXT DEFAULT '[]', priority INTEGER DEFAULT 2, status TEXT NOT NULL DEFAULT 'todo',
   progress INTEGER DEFAULT 0, owner TEXT, session_id TEXT, blocked_reason TEXT,
-  summary TEXT, outputs TEXT DEFAULT '[]', assignee TEXT DEFAULT 'agent', docs TEXT DEFAULT '[]',
+  summary TEXT, outputs TEXT DEFAULT '[]', assignee TEXT DEFAULT 'agent', docs TEXT DEFAULT '[]', due_at REAL,
   created_at REAL, started_at REAL, updated_at REAL, finished_at REAL, last_event_at REAL);
 CREATE TABLE IF NOT EXISTS deps(
   task_id INTEGER NOT NULL REFERENCES tasks(id), depends_on INTEGER NOT NULL REFERENCES tasks(id),
@@ -236,6 +237,49 @@ def fmt_ts(ts: float | None) -> str | None:
     return datetime.fromtimestamp(ts, TZ).strftime("%Y-%m-%d %H:%M") if ts else None
 
 
+_DUE_FMTS = ("%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M", "%Y-%m-%d", "%d/%m/%Y %H:%M", "%d/%m/%Y", "%d/%m %H:%M", "%d/%m",
+             "%d-%m-%Y", "%d.%m.%Y")
+
+
+def parse_due(v) -> float | None:
+    """Hạn chót → timestamp. Nhận '2026-12-25', '2026-12-25 17:00', ISO, '25/12', '25/12/2026 17:00', số giây.
+    Chỉ có ngày → 23:59 ngày đó (giờ VN). Không có năm → năm nay (đã qua > 6 tháng thì sang năm).
+    '' / 'none' / 'clear' → None (xoá hạn)."""
+    if v is None or (isinstance(v, str) and v.strip().lower() in ("", "none", "null", "clear", "xoá", "xoa")):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    s = str(v).strip()
+    dt = None
+    for f in _DUE_FMTS:
+        try:
+            dt = datetime.strptime(s, f)
+        except ValueError:
+            continue
+        if "%H" not in f:
+            dt = dt.replace(hour=23, minute=59)
+        if "%Y" not in f:
+            dt = dt.replace(year=datetime.now(TZ).year)
+            if dt.replace(tzinfo=TZ).timestamp() < now() - 180 * 86400:
+                dt = dt.replace(year=dt.year + 1)
+        break
+    if dt is None:
+        try:
+            dt = datetime.fromisoformat(s)
+        except ValueError:
+            raise TaskError(f"không đọc được hạn {v!r} — dùng YYYY-MM-DD [HH:MM] hoặc DD/MM[/YYYY] [HH:MM]")
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=TZ)
+    return dt.timestamp()
+
+
+def fmt_due(ts: float | None) -> str | None:
+    if not ts:
+        return None
+    d = datetime.fromtimestamp(ts, TZ)
+    return d.strftime("%Y-%m-%d") if (d.hour, d.minute) == (23, 59) else d.strftime("%Y-%m-%d %H:%M")
+
+
 def connect(path: str | None = None) -> sqlite3.Connection:
     path = path or load_config()["db"]
     Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -246,7 +290,7 @@ def connect(path: str | None = None) -> sqlite3.Connection:
     con.execute("PRAGMA foreign_keys=ON")
     con.executescript(SCHEMA)
     cols = {r[1] for r in con.execute("PRAGMA table_info(tasks)")}
-    for col, ddl in (("assignee", "TEXT DEFAULT 'agent'"), ("docs", "TEXT DEFAULT '[]'")):  # nâng cấp DB cũ
+    for col, ddl in (("assignee", "TEXT DEFAULT 'agent'"), ("docs", "TEXT DEFAULT '[]'"), ("due_at", "REAL")):  # nâng cấp DB cũ
         if col not in cols:
             try:
                 con.execute(f"ALTER TABLE tasks ADD COLUMN {col} {ddl}")
@@ -347,6 +391,41 @@ def _autoresolve(con, task_id, new_status, actor=None):
     return n
 
 
+def _eff_due(con, r) -> tuple[float | None, str | None]:
+    """Hạn hiệu lực: task cha = sớm nhất giữa hạn của nó và các task con chưa đóng; task lá không có hạn riêng
+    thì theo hạn gần nhất của task cha/tổ tiên. Trả (timestamp, nguồn: None = hạn riêng | 'T<id>')."""
+    kids = con.execute("SELECT * FROM tasks WHERE parent_id=?", (r["id"],)).fetchall()
+    if kids:
+        best, src = r["due_at"], None
+        for k in kids:
+            if k["status"] in CLOSED:
+                continue
+            kd = k["due_at"]
+            if kd is None and con.execute("SELECT 1 FROM tasks WHERE parent_id=? LIMIT 1", (k["id"],)).fetchone():
+                kd = _eff_due(con, k)[0]
+            if kd is not None and (best is None or kd < best):
+                best, src = kd, f"T{k['id']}"
+        return best, src
+    if r["due_at"] is not None:
+        return r["due_at"], None
+    cur = r["parent_id"]
+    while cur:
+        a = con.execute("SELECT id, due_at, parent_id FROM tasks WHERE id=?", (cur,)).fetchone()
+        if not a:
+            break
+        if a["due_at"] is not None:
+            return a["due_at"], f"T{a['id']}"
+        cur = a["parent_id"]
+    return None, None
+
+
+def _due_state(ts, status) -> str | None:
+    if ts is None or status in CLOSED:
+        return None
+    left = ts - now()
+    return "overdue" if left < 0 else "soon" if left <= DUE_SOON_H * 3600 else "later"
+
+
 def _children(con, task_id):
     return con.execute("SELECT * FROM tasks WHERE parent_id=?", (task_id,)).fetchall()
 
@@ -416,6 +495,12 @@ def task_dict(con, r: sqlite3.Row, detail=False) -> dict:
     d["scope"] = json.loads(r["scope"] or "[]")
     d["assignee"] = r["assignee"] or "agent"
     d["docs"] = json.loads(r["docs"] or "[]")
+    due, src = _eff_due(con, r)
+    d["due"] = fmt_due(due)
+    d["due_from"] = src  # None = hạn riêng của task; 'T<id>' = lấy từ task cha / task con
+    d["due_own"] = fmt_due(r["due_at"])
+    d["due_state"] = _due_state(due, r["status"])
+    d["due_in_h"] = round((due - now()) / 3600, 1) if due is not None else None
     d["has_children"] = bool(con.execute("SELECT 1 FROM tasks WHERE parent_id=? LIMIT 1", (r["id"],)).fetchone())
     d["updated"] = fmt_ts(r["last_event_at"] or r["updated_at"])
     if r["status"] in ("todo", "paused"):
@@ -461,7 +546,7 @@ def _repo_path(con, repo) -> str | None:
 
 def create_plan(con, title, goal=None, source=None, repo=None, tasks=None, actor=None) -> dict:
     """tasks: [{key,title,description,acceptance,parent,depends_on:[key|T<id>],scope:[path],priority,repo,
-    assignee:'agent'|'human', docs:[path|url]}]"""
+    assignee:'agent'|'human', docs:[path|url], due:'YYYY-MM-DD [HH:MM]'|'DD/MM'}]"""
     tasks = tasks or []
     with tx(con):
         ts = now()
@@ -485,12 +570,12 @@ def _insert_tasks(con, plan_id, tasks, default_repo, actor):
         if not t.get("title"):
             raise TaskError(f"task #{i} thiếu title")
         cur = con.execute(
-            "INSERT INTO tasks(plan_id,key,title,description,acceptance,repo,scope,priority,assignee,docs,"
-            "created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO tasks(plan_id,key,title,description,acceptance,repo,scope,priority,assignee,docs,due_at,"
+            "created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (plan_id, t.get("key"), t["title"], t.get("description"), t.get("acceptance"),
              t.get("repo") or default_repo, json.dumps(t.get("scope") or [], ensure_ascii=False),
              int(t.get("priority") or 2), norm_assignee(t.get("assignee")),
-             json.dumps(t.get("docs") or [], ensure_ascii=False), ts, ts))
+             json.dumps(t.get("docs") or [], ensure_ascii=False), parse_due(t.get("due")), ts, ts))
         keymap[t.get("key") or f"#{i}"] = cur.lastrowid
         _event(con, cur.lastrowid, plan_id, "created", t["title"], actor=actor)
 
@@ -524,7 +609,7 @@ def add_tasks(con, plan_id, tasks, actor=None) -> dict:
 
 def update_task(con, task_id, actor=None, **f) -> dict:
     """Sửa thông tin (không đổi trạng thái thực thi): title, description, acceptance, priority, scope, parent,
-    assignee, docs (thay toàn bộ), add_docs, add_depends_on, remove_depends_on."""
+    assignee, docs (thay toàn bộ), add_docs, due ('' = xoá hạn), add_depends_on, remove_depends_on."""
     task_id = tid(task_id)
     with tx(con):
         r = _task_row(con, task_id)
@@ -536,6 +621,9 @@ def update_task(con, task_id, actor=None, **f) -> dict:
         if f.get("scope") is not None:
             sets.append("scope=?")
             vals.append(json.dumps(f["scope"], ensure_ascii=False))
+        if f.get("due") is not None:
+            sets.append("due_at=?")
+            vals.append(parse_due(f["due"]))
         if f.get("assignee") is not None:
             sets.append("assignee=?")
             vals.append(norm_assignee(f["assignee"]))
@@ -735,7 +823,9 @@ def ready_tasks(con, plan_id=None, limit=10, repo=None, include_human=False) -> 
     running = con.execute("SELECT id, scope FROM tasks WHERE status='in_progress'").fetchall()
     run_scopes = [(r["id"], json.loads(r["scope"] or "[]")) for r in running]
     ready, conflict = [], []
-    for r in con.execute(q + " ORDER BY priority, id", a).fetchall():
+    rows = con.execute(q + " ORDER BY priority, id", a).fetchall()
+    rows.sort(key=lambda r: (r["priority"] or 2, _eff_due(con, r)[0] or 9e12, r["id"]))  # cùng ưu tiên: hạn gần trước
+    for r in rows:
         if _children(con, r["id"]):
             continue
         if not _deps_done(con, r["id"])[0]:
@@ -796,8 +886,12 @@ def list_plans(con, include_closed=False) -> list[dict]:
                                "(SELECT DISTINCT parent_id FROM tasks WHERE parent_id IS NOT NULL) GROUP BY status",
                                (p["id"],)).fetchall())
         total = sum(cnt.values())
+        dues = [(_due_state(_eff_due(con, r)[0], r["status"])) for r in con.execute(
+            "SELECT * FROM tasks WHERE plan_id=? AND status NOT IN ('done','cancelled') AND id NOT IN "
+            "(SELECT DISTINCT parent_id FROM tasks WHERE parent_id IS NOT NULL)", (p["id"],)).fetchall()]
         out.append({"id": f"P{p['id']}", "title": p["title"], "repo": p["repo"], "status": p["status"],
                     "source": p["source"], "counts": cnt, "total": total,
+                    "overdue": dues.count("overdue"), "due_soon": dues.count("soon"),
                     "pct_done": round(100 * cnt.get("done", 0) / total) if total else 0,
                     "created": fmt_ts(p["created_at"])})
     return out
@@ -951,7 +1045,32 @@ def attention_items(con, plan_id=None) -> list[dict]:
                     "vars": {"title": r["title"], "owner": r["owner"], "hours": round(silent / 3600, 1),
                              "reason": _short(r["blocked_reason"] if st == "blocked" else r["summary"]) or None},
                     "since": fmt_ts(r["last_event_at"] or r["updated_at"]), "by": "auto"})
-    order = {"custom": 0, "failed": 1, "blocked": 2, "stale": 3, "paused": 4}
+    # quá hạn: mọi task lá chưa đóng (kể cả việc của Người); tự hết khi task xong/huỷ hoặc dời hạn
+    oq = ("SELECT * FROM tasks WHERE status NOT IN ('done','cancelled') AND id NOT IN "
+          "(SELECT DISTINCT parent_id FROM tasks WHERE parent_id IS NOT NULL)")
+    oa: list = []
+    if plan_id:
+        oq += " AND plan_id=?"
+        oa.append(pid(plan_id))
+    else:
+        oq += " AND plan_id IN (SELECT id FROM plans WHERE status='active')"
+    for r in con.execute(oq, oa).fetchall():
+        due, src = _eff_due(con, r)
+        if due is None or due >= ts_now:
+            continue
+        key = f"overdue:{r['id']}:{zlib.crc32(str(due).encode()):x}"
+        if key in dismissed:
+            continue
+        late_d = round((ts_now - due) / 86400, 1)
+        who = "Người" if (r["assignee"] or "agent") == "human" else (r["owner"] or "AI Agent")
+        out.append({"id": "auto:" + key, "kind": "overdue", "task": f"T{r['id']}", "plan": f"P{r['plan_id']}",
+                    "title": r["title"], "what": f"{r['title']} — quá hạn {late_d} ngày (hạn {fmt_due(due)})",
+                    "why": f"Hạn đã qua mà task còn '{r['status']}' ({who}); việc phụ thuộc phía sau trễ theo.",
+                    "action": "Làm/giao ngay, hoặc dời hạn (task_update due=…) nếu hạn cũ không còn đúng. Không cần nữa → 'Huỷ'.",
+                    "since": fmt_due(due), "by": "auto",
+                    "vars": {"title": r["title"], "days": late_d, "due": fmt_due(due), "status": r["status"],
+                             "who": who, "from": src}})
+    order = {"custom": 0, "overdue": 1, "failed": 2, "blocked": 3, "stale": 4, "paused": 5}
     return sorted(out, key=lambda x: order.get(x["kind"], 9))
 
 
@@ -1078,6 +1197,8 @@ def overview(con, plan_id=None, days=14) -> dict:
         "blocked_failed": c_all.get("blocked", 0) + c_all.get("failed", 0), "paused": c_all.get("paused", 0),
         "stale": sum(1 for r in live if r["status"] == "in_progress"
                      and ts_now - (r["last_event_at"] or r["updated_at"] or 0) > stale),
+        "overdue": sum(1 for r in live if _due_state(_eff_due(con, r)[0], r["status"]) == "overdue"),
+        "due_soon": sum(1 for r in live if _due_state(_eff_due(con, r)[0], r["status"]) == "soon"),
         "done_today": sum(1 for r in live if r["status"] == "done" and r["finished_at"]
                           and _day(r["finished_at"]) == today),
         "cycle_median_h": pct(cycle, 0.5), "cycle_p90_h": pct(cycle, 0.9),

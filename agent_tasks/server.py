@@ -63,7 +63,9 @@ def plan_create(title: str, tasks: list[dict], goal: str | None = None, source: 
                 repo: str | None = None, agent: str = "main") -> dict:
     """Tạo plan + toàn bộ task một lần (nguyên tử).
     tasks: [{key, title, description?, acceptance?, parent?(key), depends_on?[key|"T12"], scope?[path],
-    priority?(1 cao|2|3 thấp), repo?, assignee?("agent" mặc định | "human"), docs?[path|url]}].
+    priority?(1 cao|2|3 thấp), repo?, assignee?("agent" mặc định | "human"), docs?[path|url],
+    due?("YYYY-MM-DD" | "YYYY-MM-DD HH:MM" | "DD/MM"; chỉ ngày = hết ngày đó, giờ VN)}].
+    due = hạn chót khi user/tài liệu có nêu (đừng tự bịa); task con không có hạn riêng thì theo hạn của task cha.
     assignee = ai làm: "agent" (AI Agent) hoặc "human" (Người — việc agent không tự làm được: duyệt, đăng nhập,
     cấp quyền, quyết định, thao tác tay…). docs = tài liệu sinh ra task / liên quan để rà soát (spec, plan,
     research, issue, link). source = đường dẫn file research/plan gốc.
@@ -82,12 +84,15 @@ def task_update(task_id: str, title: str | None = None, description: str | None 
                 acceptance: str | None = None, priority: int | None = None, scope: list[str] | None = None,
                 parent: str | None = None, add_depends_on: list[str] | None = None,
                 remove_depends_on: list[str] | None = None, assignee: str | None = None,
-                docs: list[str] | None = None, add_docs: list[str] | None = None, agent: str = "main") -> dict:
+                docs: list[str] | None = None, add_docs: list[str] | None = None, due: str | None = None,
+                agent: str = "main") -> dict:
     """Sửa nội dung/phụ thuộc/scope của task (không đổi trạng thái thực thi).
-    assignee: "agent" | "human". docs: thay toàn bộ danh sách tài liệu liên quan; add_docs: thêm vào."""
+    assignee: "agent" | "human". docs: thay toàn bộ danh sách tài liệu liên quan; add_docs: thêm vào.
+    due: hạn chót "YYYY-MM-DD [HH:MM]" | "DD/MM"; "" = xoá hạn. Hạn đang ghi trong tiêu đề ("hạn 25/12") → chuyển
+    sang due khi động tới task đó."""
     return _run(core.update_task, task_id, agent, title=title, description=description, acceptance=acceptance,
                 priority=priority, scope=scope, parent=parent, add_depends_on=add_depends_on,
-                remove_depends_on=remove_depends_on, assignee=assignee, docs=docs, add_docs=add_docs)
+                remove_depends_on=remove_depends_on, assignee=assignee, docs=docs, add_docs=add_docs, due=due)
 
 
 @mcp.tool()
@@ -118,7 +123,7 @@ def task_get(task_id: str) -> dict:
 @mcp.tool()
 def task_next(plan_id: str | None = None, limit: int = 5, repo: str | None = None) -> dict:
     """Task sẵn sàng làm ngay. parallel_batch = các task chạy song song được (không đụng scope nhau
-    và không đụng task đang chạy). Không gồm task của Người (assignee=human)."""
+    và không đụng task đang chạy). Không gồm task của Người (assignee=human). Cùng ưu tiên: hạn gần trước."""
     return _run(core.ready_tasks, plan_id, limit, repo)
 
 

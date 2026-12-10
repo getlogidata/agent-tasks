@@ -83,6 +83,9 @@ aside h2,.panel h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;
 .who{display:inline-flex;align-items:center;gap:3px;padding:0 6px;border-radius:9px;font-size:10.5px;font-weight:600;margin-right:3px;white-space:nowrap}
 .who.human{background:#ffedd5;color:#9a4b00}.who.agent{background:#ede7fb;color:#5b34a8}
 .card.human{background:#fffaf3}
+.tag.due{font-variant-numeric:tabular-nums}.tag.due.soon{background:#fff1d6;color:#8a5a00;font-weight:600}.tag.due.overdue{background:#fde3e3;color:#a12d2d;font-weight:600}
+.dueRow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}.dueRow input{padding:3px 6px;border:1px solid var(--line);border-radius:6px;font:inherit}
+.dueRow button{padding:3px 9px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer}.dueRow button:hover{background:#f0f3f8}
 .tq{position:relative;display:flex;align-items:center}.tq input{width:230px;padding:4px 26px 4px 8px;border:1px solid var(--line);border-radius:6px}
 .tq input:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
 .tq .clr{position:absolute;right:4px;border:0;background:none;color:var(--mut);cursor:pointer;font-size:14px;padding:0 4px;display:none}
@@ -109,7 +112,7 @@ aside h2,.panel h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;
 .phead{display:flex;align-items:baseline;gap:10px;margin-bottom:8px}.phead b{font-size:14px}
 ul.al{list-style:none;padding:0;margin:0}.al>li{border:1px solid var(--line);border-left:3px solid var(--gray);border-radius:6px;padding:6px 8px;margin-bottom:6px;font-size:12px}
 .al>li.k-failed{border-left-color:var(--red)}.al>li.k-blocked{border-left-color:var(--amber)}.al>li.k-stale{border-left-color:#a12d2d}
-.al>li.k-paused{border-left-color:var(--violet)}.al>li.k-custom{border-left-color:var(--blue)}
+.al>li.k-overdue{border-left-color:var(--red)}.al>li.k-paused{border-left-color:var(--violet)}.al>li.k-custom{border-left-color:var(--blue)}
 .al .h{display:flex;align-items:center;gap:5px;margin-bottom:3px}.al .h a{font-weight:600;cursor:pointer;color:var(--ink)}
 .al .h .sp{margin-left:auto}.al .r{display:grid;grid-template-columns:78px 1fr;gap:4px;margin-top:1px}.al .r b{color:var(--mut);font-weight:600}
 .alx{border:1px solid var(--line);background:#fff;border-radius:5px;padding:0 7px;font-size:11px;cursor:pointer;color:var(--mut)}
@@ -133,7 +136,7 @@ ul.al{list-style:none;padding:0;margin:0}.al>li{border:1px solid var(--line);bor
   <div class="srail"><button class="scol" onclick="toggleSide()" title="Mở danh sách plan">›</button><span class="cur" id="sideCur"></span></div>
   <div class="sfull">
     <div class="stop"><input id="sq" data-i18n-ph placeholder="Tìm plan…"><button class="scol" onclick="toggleSide()" title="Thu gọn">‹</button></div>
-    <div class="flt" id="sflt"><button data-f="open" data-i18n>Đang mở</button><button data-f="run" data-i18n>Đang chạy</button><button data-f="att" data-i18n>Cần chú ý</button></div>
+    <div class="flt" id="sflt"><button data-f="open" data-i18n>Đang mở</button><button data-f="run" data-i18n>Đang chạy</button><button data-f="att" data-i18n>Cần chú ý</button><button data-f="due" data-i18n>Sắp đến hạn</button></div>
     <div id="sideList"></div>
   </div>
 </nav>
@@ -212,7 +215,8 @@ const EN={'Tổng quan':'Overview','Bảng task':'Task board','Nhật ký':'Log'
  'Tài liệu liên quan':'Related documents','Nguồn plan':'Plan source','tài liệu':'docs',
  'Giao cho Người':'Assign to human','Giao cho AI Agent':'Assign to AI agent','Ai làm':'Done by',
  'việc của Người — agent không tự nhận':'human task — agents will not pick it up',
- 'Tìm plan…':'Search plans…','Tìm task… ( / )':'Search tasks… ( / )','Xoá':'Clear','Không có task khớp':'No matching tasks','Đang mở':'Open','Tất cả task đang mở':'All open tasks','Không có plan khớp':'No matching plans',
+ 'Tìm plan…':'Search plans…','Sắp đến hạn':'Due soon','sắp đến hạn':'due soon','quá hạn':'overdue','Quá hạn':'Overdue',
+ 'còn':'due in','ngày':'d','Hạn':'Due','theo':'from','Xoá hạn':'Clear due date','sắp đến hạn (≤ 2 ngày)':'due within 2 days','Tìm task… ( / )':'Search tasks… ( / )','Xoá':'Clear','Không có task khớp':'No matching tasks','Đang mở':'Open','Tất cả task đang mở':'All open tasks','Không có plan khớp':'No matching plans',
  'Đã đóng':'Closed','đã đóng':'closed','Thu gọn':'Collapse','Mở danh sách plan':'Show plan list','ok':'ok',
  'Cái gì?':'What?','Tại sao?':'Why?','Cần làm gì?':'To do?','Đã xử lý':'Resolved','Ẩn':'Hide',
  'Đánh dấu đã xử lý / hết hiệu lực':'Mark resolved / no longer relevant','Ẩn đến khi có diễn biến mới':'Hide until something changes',
@@ -247,8 +251,16 @@ const tqHay=t=>[t.id,t.key,t.title,t.owner,t.parent_id,t.plan_id,t.blocked_reaso
 function tqMatch(t){if(!tq)return true;const h=tqHay(t);return tq.split(/\s+/).every(w=>h.includes(w))}
 function hl(s){s=esc(s);if(!tq)return s;tq.split(/\s+/).filter(w=>w.length>1).forEach(w=>{const re=new RegExp('('+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')(?![^<]*>)','gi');s=s.replace(re,'<mark>$1</mark>')});return s}
 function clearTq(){tq='';$('#tq').value='';$('#tqBox').classList.remove('has');load()}
+/* Hạn chót: nhãn đổi màu theo độ gấp (xám còn xa · vàng ≤ 2 ngày · đỏ quá hạn) */
+const dueShort=d=>{if(!d)return'';const [dt,tm]=d.split(' ');return dt.slice(8,10)+'/'+dt.slice(5,7)+(tm?' '+tm:'')};
+const spanH=h=>h>=24?Math.floor(h/24)+' '+L('ngày'):Math.max(1,Math.round(h))+' '+L('giờ');
+function dueText(t){if(!t.due)return'';if(t.due_state==='overdue')return L('quá hạn')+' '+spanH(-t.due_in_h);
+ if(t.due_state==='soon')return L('còn')+' '+spanH(t.due_in_h);return '📅 '+dueShort(t.due)}
+function dueTag(t){if(!t.due)return'';const tip=L('Hạn')+': '+t.due+(t.due_from?' ('+L('theo')+' '+t.due_from+')':'');
+ return `<span class="tag due ${t.due_state||''}" title="${esc(tip)}">${esc(dueText(t))}</span>`}
+async function saveDue(id){const d=$('#dueD').value,tm=$('#dueT').value;await post(`/api/task/${id}/due`,{due:d?(tm?d+' '+tm:d):''});renderT(id)}
 function card(t){const cls=(t.status==='todo'&&t.ready?'s-ready':'s-'+t.status)+(t.assignee==='human'?' human':'');
- const tags=[who(t)];if((t.docs||[]).length)tags.push(`<span class=tag title="${esc(L('Tài liệu liên quan'))}: ${esc(t.docs.join(', '))}">📄 ${t.docs.length}</span>`);if(t.parent_id)tags.push(`<span class=tag>⊂ ${t.parent_id}</span>`);if(t.priority==1)tags.push(`<span class="tag warn">${L('ưu tiên')}</span>`);
+ const tags=[who(t)];if(t.due)tags.push(dueTag(t));if((t.docs||[]).length)tags.push(`<span class=tag title="${esc(L('Tài liệu liên quan'))}: ${esc(t.docs.join(', '))}">📄 ${t.docs.length}</span>`);if(t.parent_id)tags.push(`<span class=tag>⊂ ${t.parent_id}</span>`);if(t.priority==1)tags.push(`<span class="tag warn">${L('ưu tiên')}</span>`);
  if(t.stale)tags.push(`<span class="tag err">${L('im lặng')}</span>`);if(t.status==='cancelled')tags.push(`<span class=tag>${L('huỷ')}</span>`);
  if(t.status==='todo'&&!t.ready&&!(t.waiting_on||[]).length&&t.assignee!=='human')tags.push(`<span class="tag warn">${L('đụng scope')}</span>`);
  const sub=t.status==='in_progress'?`${esc(t.owner||'')} · ${t.updated||''}`:t.waiting_on&&t.waiting_on.length?L('chờ')+' '+t.waiting_on.join(', '):t.blocked_reason?esc(t.blocked_reason).slice(0,90):(t.updated||'');
@@ -273,15 +285,15 @@ let PLANS=[],sf=localStorage.getItem('atSideF')||'open',sq='',showClosed=false;
 const shut=JSON.parse(localStorage.getItem('atSideShut')||'{}');
 function toggleSide(){const c=$('#shell').classList.toggle('collapsed');localStorage.setItem('atSideCollapsed',c?'1':'')}
 function toggleGrp(g){shut[g]=!shut[g];localStorage.setItem('atSideShut',JSON.stringify(shut));renderSide()}
-const nAtt=p=>(p.counts.blocked||0)+(p.counts.failed||0),nRun=p=>p.counts.in_progress||0;
-function pBadge(p){const a=nAtt(p),r=nRun(p);return (a?`<span class="tag err" title="${a} ${esc(L('chặn/lỗi'))}">! ${a}</span>`:'')+(r?`<span class="tag run" title="${r} ${esc(L('chạy'))}">▶ ${r}</span>`:'')+
+const nAtt=p=>(p.counts.blocked||0)+(p.counts.failed||0),nRun=p=>p.counts.in_progress||0,nDue=p=>(p.overdue||0)+(p.due_soon||0);
+function pBadge(p){const a=nAtt(p),r=nRun(p);return (p.overdue?`<span class="tag err" title="${p.overdue} ${esc(L('quá hạn'))}">⏰ ${p.overdue}</span>`:p.due_soon?`<span class="tag warn" title="${p.due_soon} ${esc(L('sắp đến hạn'))}">⏰ ${p.due_soon}</span>`:'')+(a?`<span class="tag err" title="${a} ${esc(L('chặn/lỗi'))}">! ${a}</span>`:'')+(r?`<span class="tag run" title="${r} ${esc(L('chạy'))}">▶ ${r}</span>`:'')+
  (p.total&&!a&&!r&&p.pct_done===100?`<span class="tag ok" title="${esc(L('xong'))}">✓</span>`:'')}
 function plRow(p){return `<div class="pl ${p.id===plan?'on':''} ${p.status!=='active'?'closed':''}" onclick="setPlan('${p.id}')" title="${esc(p.id+' '+p.title)} · ${p.counts.done||0}/${p.total} ${esc(L('xong'))}">
  <span class=pid>${p.id}</span><span class=nm>${esc(p.title)}</span><span>${pBadge(p)}</span><div class=bar><i style="width:${p.pct_done}%;background:var(--green)"></i></div></div>`}
 function renderSide(){const match=p=>!sq||(p.id+' '+p.title+' '+(p.repo||'')).toLowerCase().includes(sq);
  const act=PLANS.filter(p=>p.status==='active'),closed=PLANS.filter(p=>p.status!=='active'&&match(p));
  const open=act.reduce((a,p)=>a+p.total-(p.counts.done||0)-(p.counts.cancelled||0),0);
- const xs=act.filter(p=>match(p)&&(sf==='open'||(sf==='run'&&nRun(p))||(sf==='att'&&nAtt(p))));
+ const xs=act.filter(p=>match(p)&&(sf==='open'||(sf==='run'&&nRun(p))||(sf==='att'&&nAtt(p))||(sf==='due'&&nDue(p))));
  const groups={};xs.forEach(p=>(groups[p.repo||'-']=groups[p.repo||'-']||[]).push(p));
  const gl=Object.entries(groups).sort((a,b)=>Math.max(...b[1].map(p=>+p.id.slice(1)))-Math.max(...a[1].map(p=>+p.id.slice(1))));
  let h=`<div class="pall ${plan?'':'on'}" onclick="setPlan('')"><span>${L('Tất cả task đang mở')}</span><span class=muted>${open}</span></div>`;
@@ -300,6 +312,7 @@ async function openT(id){openTask=id;renderT(id,true)}
 async function renderT(id){const t=await (await fetch('/api/task/'+id)).json();TK[t.id]=t;const P=$('#panel');P.classList.add('open');
  P.innerHTML=`<button class=x onclick="closeP()">×</button><h2>${t.id} · ${stName(t.status)} · ${t.progress}%</h2><h3 style="margin:4px 0">${esc(t.title)}</h3>
  <p style="margin:6px 0">${who(t,true)}${t.assignee==='human'?` <span class=muted>${L('việc của Người — agent không tự nhận')}</span>`:''}</p>
+ <div class=dueRow><b>📅 ${L('Hạn')}</b><input type=date id=dueD value="${t.due_own?t.due_own.slice(0,10):''}" onchange="saveDue('${t.id}')"><input type=time id=dueT value="${t.due_own&&t.due_own.length>10?t.due_own.slice(11,16):''}" onchange="saveDue('${t.id}')">${t.due_own?`<button onclick="$('#dueD').value='';saveDue('${t.id}')">${L('Xoá hạn')}</button>`:''}${dueTag(t)}${t.due&&t.due_from?`<span class=muted>${L('theo')} ${t.due_from}</span>`:''}</div>
  <div class=muted>${t.plan_id||''} ${t.parent_id?'· '+L('cha')+' '+t.parent_id:''} · ${L('người làm')} ${esc(t.owner||'-')} · ${L('ưu tiên')} ${t.priority}</div>
  <p class=muted>${L('Bắt đầu')} ${t.started||'-'} · ${L('Xong')} ${t.finished||'-'}</p>
  ${t.description?`<h2>${L('Mô tả')}</h2><pre>${esc(t.description)}</pre>`:''}${t.acceptance?`<h2>${L('Tiêu chí xong')}</h2><pre>${esc(t.acceptance)}</pre>`:''}
@@ -327,17 +340,19 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#panel').classLi
 async function post(u,b){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});const j=await r.json();if(!r.ok)console.log(j.error);load()}
 function act(id,st,ask){let reason=null;if(ask){const el=$('#nt');reason=el.value||null;if(st==='blocked'&&!reason){el.placeholder=L('Nhập lý do chặn vào đây rồi bấm lại');el.focus();return}}post(`/api/task/${id}/status`,{status:st,reason})}
 /* Cần chú ý: Cái gì? / Tại sao? / Cần làm gì? */
-const AK={custom:['Cần quyết','blue'],failed:['Lỗi','err'],blocked:['Bị chặn','warn'],stale:['Im lặng','err'],paused:['Tạm dừng','warn']};
+const AK={custom:['Cần quyết','blue'],overdue:['Quá hạn','err'],failed:['Lỗi','err'],blocked:['Bị chặn','warn'],stale:['Im lặng','err'],paused:['Tạm dừng','warn']};
 // Mục tự sinh: dựng lại chữ theo ngôn ngữ đang chọn (server gửi kèm vars); mục do agent viết giữ nguyên
 const AUTO_T={vi:{
  stale:v=>[`${v.title} — đang chạy nhưng im lặng ${v.hours} giờ`,`Phiên giữ task (${v.owner||'?'}) có thể đã dừng; task bị khoá, không phiên nào khác nhận được.`,"Xem phiên đó còn chạy không. Đã dừng → bấm 'Trả về hàng chờ' để agent khác nhận."],
  blocked:v=>[`${v.title} — bị chặn`,v.reason||'Agent không ghi lý do.',"Gỡ điều kiện chặn (trả lời / cấp quyền / chốt), rồi bấm 'Trả về hàng chờ'. Không cần nữa → 'Huỷ'."],
  failed:v=>[`${v.title} — làm lỗi`,v.reason||'Agent không ghi lý do.',"Chốt 1 hướng: thử lại ('Trả về hàng chờ') · sửa plan/task · 'Huỷ'."],
+ overdue:v=>[`${v.title} — quá hạn ${v.days} ngày (hạn ${v.due})`,`Hạn đã qua mà task còn '${v.status}' (${v.who}); việc phụ thuộc phía sau trễ theo.`,"Làm/giao ngay, hoặc dời hạn nếu hạn cũ không còn đúng. Không cần nữa → 'Huỷ'."],
  paused:v=>[`${v.title} — tạm dừng giữa chừng`,v.reason||'Phiên trước dừng khi chưa xong.',"Không cần làm gì nếu muốn agent nhận lại (task_next sẽ giao). Không làm nữa → 'Huỷ'."]},
  en:{
  stale:v=>[`${v.title} — running but silent for ${v.hours} h`,`The session holding it (${v.owner||'?'}) may have stopped; the task is locked so no other session can take it.`,"Check whether that session is still running. If not → 'Back to queue' so another agent picks it up."],
  blocked:v=>[`${v.title} — blocked`,v.reason||'The agent gave no reason.',"Clear what blocks it (answer / grant access / decide), then 'Back to queue'. Not needed any more → 'Cancel'."],
  failed:v=>[`${v.title} — failed`,v.reason||'The agent gave no reason.',"Pick one: retry ('Back to queue') · change the plan/task · 'Cancel'."],
+ overdue:v=>[`${v.title} — ${v.days} days overdue (due ${v.due})`,`The due date has passed and the task is still '${v.status}' (${v.who==='Người'?'human':v.who}); work that depends on it slips too.`,"Do or assign it now, or move the due date if the old one no longer holds. Not needed → 'Cancel'."],
  paused:v=>[`${v.title} — paused midway`,v.reason||'The previous session stopped before finishing.',"Nothing to do if an agent should pick it up again (task_next hands it out). Not doing it → 'Cancel'."]}};
 function alHtml(items,max){const it=max?items.slice(0,max):items;
  return it.map(a=>{if(a.vars&&AUTO_T[lang][a.kind])[a.what,a.why,a.action]=AUTO_T[lang][a.kind](a.vars);
@@ -457,6 +472,7 @@ async function loadOverview(){const d=await (await fetch('/api/overview'+(plan?'
   tile(L('Chờ phụ thuộc'),k.waiting,L('chưa tới lượt'))+
   tile(L('Bị chặn / Lỗi'),k.blocked_failed,L(k.blocked_failed?'Cần quyết':'không có'),'', k.blocked_failed?'<span style="color:#dc3c3d">●</span>':'')+
   tile(L('Tạm dừng'),k.paused,L(k.paused?'cần giao lại':'không có'),'',k.paused?'<span style="color:#f18a59">●</span>':'')+
+  tile(L('Quá hạn'),k.overdue,`${k.due_soon} ${L('sắp đến hạn (≤ 2 ngày)')}`,'',k.overdue?'<span style="color:#dc3c3d">●</span>':'')+
   tile(L('Xong hôm nay'),k.done_today,'')+
   tile(L('Thời gian làm 1 task'),h(k.cycle_median_h),k.cycle_p90_h!=null?L('trung vị · p90')+' '+h(k.cycle_p90_h):L('chưa có task xong'));
  stBar(d);lineChart(d);barChart(d);hbars($('#byPlan'),d.by_plan);hbars($('#byRepo'),d.by_repo);
