@@ -73,6 +73,13 @@ class H(BaseHTTPRequestHandler):
                     con.close()
             if u.path == "/api/state":
                 return self._send(200, state(q.get("plan") or None, q.get("done") == "1"))
+            m = re.fullmatch(r"/api/plan/(P?\d+)", u.path)
+            if m:
+                con = core.connect()
+                try:
+                    return self._send(200, core.get_plan(con, m.group(1)))
+                finally:
+                    con.close()
             m = re.fullmatch(r"/api/task/(T?\d+)", u.path)
             if m:
                 con = core.connect()

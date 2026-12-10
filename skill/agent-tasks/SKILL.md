@@ -38,7 +38,12 @@ Không có tool `upgrade_software` (bản cũ) ⇒ chạy `python3 <thư mục r
      Gantt vẽ đoạn kế hoạch `start → due`. Không có thì task chưa bắt đầu chỉ hiện ◆ hạn. Sửa bằng `task_update(start=…)`.
    - `docs` = tài liệu sinh ra task hoặc liên đới (spec, plan, research, issue, link) để rà soát lại khi cần —
      đường dẫn tương đối theo gốc repo hoặc URL. `source` của plan tự hiện kèm, không cần lặp lại.
-3. `plan_create(title, source=<đường dẫn tài liệu>, repo, tasks=[...])` một lần.
+3. `plan_create(title, goal, context, source=<đường dẫn tài liệu>, docs=[...], repo, tasks=[...])` một lần.
+   Thông tin plan hiện ở drawer **Chi tiết plan** trên dashboard — điền đủ để người xem hiểu mà không mở file:
+   - `goal` = mục tiêu / kết quả mong muốn, 1–3 câu.
+   - `context` = bối cảnh: vì sao làm, hiện trạng, ràng buộc, quyết định đã chốt (ngắn, xuống dòng được).
+   - `docs` = tài liệu liên quan của cả plan (file .md, thư mục kết thúc bằng `/`, link) — ngoài `source`.
+   Plan cũ thiếu thông tin / có quyết định mới → `plan_update(plan_id, goal=…, context=…, add_docs=[…])`; xem lại bằng `plan_get`.
 4. Báo user ngắn: số task, các đợt song song (`waves`), đợt đầu nên giao.
 
 ## 2. Thực thi một task

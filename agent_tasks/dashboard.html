@@ -48,7 +48,7 @@ aside h2,.panel h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;
 .plan.on{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
 .panel{position:fixed;right:0;top:0;bottom:0;width:480px;background:#fff;border-left:1px solid var(--line);box-shadow:-6px 0 20px #0001;padding:16px;overflow:auto;display:none;z-index:9}
 .panel.open{display:block}.panel .x{float:right;cursor:pointer;border:0;background:none;font-size:18px}
-.panel pre{white-space:pre-wrap;background:#f6f7f9;padding:8px;border-radius:6px;font:12px/1.4 ui-monospace,monospace}
+.panel pre{white-space:pre-wrap;word-break:break-word;background:#f6f7f9;padding:8px 10px;border-radius:6px;font:12.5px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;margin:0 0 12px}
 .actions{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.actions button{padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer}
 .actions button:hover{background:#f0f3f8}.muted{color:var(--mut)}
 
@@ -127,6 +127,15 @@ aside h2,.panel h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;
 .pl .tag{margin:0 0 0 2px}.tag.run{background:#e1ecfd;color:#1d4f9e}
 .sclosed{color:var(--mut);font-size:12px;padding:8px 4px;border-top:1px dashed var(--line);margin-top:8px;cursor:pointer;user-select:none}
 .phead{display:flex;align-items:baseline;gap:10px}.phead b{font-size:14px}
+.phead b.pt{cursor:pointer}.phead b.pt:hover{color:var(--blue)}
+.pinfo{align-self:center;display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);background:#fff;border-radius:6px;padding:2px 7px;font-size:14px;line-height:1.2;color:var(--mut);cursor:pointer;white-space:nowrap}
+.pinfo:hover,.pinfo.on{color:var(--blue);border-color:#b9cdf6;background:#eef4ff}
+.panel .pempty{color:var(--mut);font-style:italic;margin:0 0 12px}
+.pkv.soft{grid-template-columns:138px 1fr;gap:3px 12px;color:var(--ink);margin:6px 0 12px}.pkv.soft b{font-weight:400;color:var(--mut)}
+.panel .dueRow{gap:6px 12px;margin:3px 0}.panel .dueRow b{width:138px;font-weight:400;color:var(--mut)}
+.pmore{margin:2px 0 8px}.pmore summary{cursor:pointer;color:var(--mut);font-size:12px;user-select:none;list-style:none}
+.pmore summary::-webkit-details-marker{display:none}.pmore summary::before{content:"▸ "}.pmore[open] summary::before{content:"▾ "}
+.pmore summary:hover{color:var(--blue)}
 main.noaside{grid-template-columns:minmax(0,1fr) 18px}main.noaside aside .afull{display:none}main:not(.noaside) aside .arail{display:none}
 aside .arail{display:flex;flex-direction:column;align-items:center;gap:8px}
 aside .arail .cur{writing-mode:vertical-rl;color:var(--mut);font-size:11.5px;white-space:nowrap;cursor:pointer}
@@ -293,7 +302,9 @@ const EN={'Tổng quan':'Overview','Bảng task':'Task board','Nhật ký':'Log'
  'Đánh dấu đã xử lý / hết hiệu lực':'Mark resolved / no longer relevant','Ẩn đến khi có diễn biến mới':'Hide until something changes',
  'Cần quyết':'Needs a decision','Im lặng':'Silent','Agent giao tiếp được ngay':'Agents can take next',
  'Gantt':'Gantt','Vừa khung':'Fit','1 tuần':'1 week','1 tháng':'1 month','3 tháng':'3 months','Toàn bộ':'All','Ctrl + lăn chuột để thu phóng':'Ctrl + wheel to zoom','Thu nhỏ':'Zoom out','Phóng to':'Zoom in','chưa bắt đầu':'not started','Bây giờ':'Now','Kết thúc':'Finished',
- 'Chưa có tài liệu liên quan':'No related documents','Mở trong VS Code':'Open in VS Code','Đã sẵn sàng':'Ready'};
+ 'Chưa có tài liệu liên quan':'No related documents','Chi tiết plan':'Plan details','Mục tiêu, bối cảnh, tài liệu liên quan':'Goal, context, related documents',
+ 'Mục tiêu':'Goal','Bối cảnh':'Context','agent bổ sung bằng plan_update':'agents can add it with plan_update','Thông tin':'Details',
+ 'Project':'Project','Thư mục':'Folder','Trạng thái':'Status','Tạo lúc':'Created','Cập nhật':'Updated','Diễn biến cuối':'Last activity','Task lá':'Leaf tasks','Thêm thông tin':'More details','Việc của Người':'Human tasks','Mở trong VS Code':'Open in VS Code','Đã sẵn sàng':'Ready'};
 let lang=localStorage.getItem('atLang')||((navigator.language||'').toLowerCase().startsWith('vi')?'vi':'en');
 const L=s=>lang==='en'?(EN[s]??s):s;
 function applyLang(){document.documentElement.lang=lang;
@@ -546,7 +557,7 @@ function card(t){const k=stKey(t),cls='s-'+k+(t.assignee==='human'?' human':'');
 async function load(){const r=await fetch('/api/state?done='+($('#showDone').checked||tq?1:0)+(plan?'&plan='+plan:''));const d=await r.json();
  PLANS=d.plans;renderSide();
  const cp=d.plans.find(p=>p.id===plan);
- $('#phead').innerHTML=cp?`<b>${cp.id} ${esc(cp.title)}</b><span class=muted>${esc(cp.repo||'')} · ${cp.counts.done||0}/${cp.total} ${L('xong')}${cp.status!=='active'?' · '+L('đã đóng'):''}</span>`:`<b>${L('Tất cả task đang mở')}</b>`;
+ $('#phead').innerHTML=cp?`<b class=pt onclick="openP('${cp.id}')" title="${esc(L('Chi tiết plan'))} (i)">${cp.id} ${esc(cp.title)}</b><span class=muted>${esc(cp.repo||'')} · ${cp.counts.done||0}/${cp.total} ${L('xong')}${cp.status!=='active'?' · '+L('đã đóng'):''}</span><button class="pinfo${openPlan===cp.id?' on':''}" onclick="openP('${cp.id}')" title="${esc(L('Chi tiết plan'))}: ${esc(L('Mục tiêu, bối cảnh, tài liệu liên quan'))} (i)" aria-label="${esc(L('Chi tiết plan'))}">ⓘ</button>`:`<b>${L('Tất cả task đang mở')}</b>`;
  const R=d.report,c=R.counts;$('#kpis').innerHTML=`<span><b>${R.total}</b> ${L('task')}</span><span><b>${c.in_progress||0}</b> ${L('chạy')}</span><span><b>${(c.blocked||0)+(c.failed||0)}</b> ${L('chặn/lỗi')}</span><span><b>${R.pct_done}%</b> ${L('xong')}</span>`;
  const show=$('#showDone').checked||!!tq,wf=$('#who').value,leaves=d.tasks.filter(t=>!t.has_children&&(show||!['done','cancelled'].includes(t.status))&&(!wf||(t.assignee||'agent')===wf)&&tqMatch(t));
  if(d.now)NOW=d.now;
@@ -556,7 +567,7 @@ async function load(){const r=await fetch('/api/state?done='+($('#showDone').che
  $('#humanTodo').innerHTML=(R.human_ready||[]).length?R.human_ready.map(a=>`<li>${esc(a)}</li>`).join(''):`<li class=muted>${L('Không có việc nào đang chờ Người')}</li>`;
  $('#sessions').innerHTML=d.sessions.map(s=>`<div class=ev><span class="tag ${s.client==='codex'?'ok':'blue'}">${esc(s.client==='codex'?'Codex':s.client==='claude'?'Claude':s.client||'')}</span> <span class=k>${s.session}</span> ${esc(s.repo||'')} <span class=tag>${stName(s.status)}</span> ${s.tasks.join(' ')}<div class=ts>${s.last_seen}</div></div>`).join('')||`<span class=muted>${L('Chưa có')}</span>`;
 
- if(openTask&&!($('#nt')&&$('#nt').value))renderT(openTask)}
+ if(openTask&&!($('#nt')&&$('#nt').value))renderT(openTask);else if(openPlan)renderP(openPlan)}
 /* ───────── Cột trái ───────── */
 let PLANS=[],sf=localStorage.getItem('atSideF')||'open',sq='',showClosed=false;
 const shut=JSON.parse(localStorage.getItem('atSideShut')||'{}');
@@ -585,19 +596,45 @@ $('#sq').oninput=e=>{sq=e.target.value.trim().toLowerCase();renderSide()};
 document.querySelectorAll('#sflt button').forEach(b=>b.onclick=()=>{sf=b.dataset.f;localStorage.setItem('atSideF',sf);renderSide()});
 if(localStorage.getItem('atSideCollapsed'))$('#shell').classList.add('collapsed');
 function setPlan(p){plan=p===plan?'':p;history.replaceState(null,'',plan?'?plan='+plan:'/');refresh()}
-async function openT(id){openTask=id;renderT(id,true)}
+async function openT(id){openTask=id;openPlan=null;markPinfo();renderT(id,true)}
+/* ───────── Drawer chi tiết plan: dùng chung khung #panel với task (mỗi lúc một drawer) ───────── */
+let openPlan=null;
+function markPinfo(){const b=$('.pinfo');if(b)b.classList.toggle('on',!!openPlan&&b.getAttribute('onclick').includes(`'${openPlan}'`))}
+function openP(id){if(openPlan===id&&$('#panel').classList.contains('open')){closeP();return}openTask=null;openPlan=id;markPinfo();renderP(id)}
+const docItem=(x,root)=>`<li>${/[\\/]$/.test(x)?'📁 ':''}${docLink(x,root)}</li>`;
+async function renderP(id){const r=await fetch('/api/plan/'+id);if(!r.ok){closeP();return}const p=await r.json();if(openPlan!==id)return;
+ const P=$('#panel');P.classList.add('open');const c=p.counts||{},sec=(h,v)=>`<h2>${L(h)}</h2>`+(v?`<pre>${esc(v)}</pre>`:`<p class=pempty>${L('Chưa có')} — ${L('agent bổ sung bằng plan_update')}</p>`);
+ const plan2=p.planned_start||p.planned_due?`${esc(p.planned_start?dueShort(p.planned_start):'?')} → ${esc(p.planned_due?dueShort(p.planned_due):'?')}`:'';
+ /* chính: luôn hiện · phụ: thu gọn, bấm mới mở (nhớ lựa chọn) */
+ const main=[['Project',p.repo?esc(p.repo)+(p.repos.length>1?` <span class=muted>(+ ${esc(p.repos.filter(x=>x!==p.repo).join(', '))})</span>`:''):'—'],
+  ...(plan2?[['Dự kiến',plan2]]:[]),['Diễn biến cuối',esc(p.last_event||'—')]];
+ const more=[['Thư mục',p.repo_path?docLink(p.repo_path):'—'],['Trạng thái',p.status==='active'?L('Đang mở'):L('Đã đóng')],
+  ['Tạo lúc',esc(p.created||'—')+(p.created_by?` · ${esc(p.created_by)}`:'')],['Cập nhật',esc(p.updated||'—')],
+  ['Thực tế: bắt đầu',esc(p.actual_start||L('chưa bắt đầu'))],['Task lá',`${p.total} · ${c.done||0} ${L('xong')} (${p.pct_done}%)`],
+  ['Việc của Người',String(p.human_tasks)],['Người làm',p.owners.length?esc(p.owners.join(', ')):'—'],['Đợt song song còn lại:',String(p.waves.length)]];
+ P.innerHTML=`<button class=x onclick="closeP()">×</button><h2>${p.id}<span class="stp s-${p.status==='active'?'in_progress':'cancelled'}">${L(p.status==='active'?'Đang mở':'Đã đóng')}</span>${p.pct_done}%</h2><h3 style="margin:4px 0">${esc(p.title)}</h3>
+ <p class=pmeta style="margin-bottom:14px">${Object.entries(c).map(([k,n])=>`<span class="stp s-${k}">${esc(stName(k))} ${n}</span>`).join('')}${p.overdue?`<span class="tag err">${p.overdue} ${L('quá hạn')}</span>`:''}${p.due_soon?`<span class="tag warn">${p.due_soon} ${L('sắp đến hạn')}</span>`:''}</p>
+ ${sec('Mục tiêu',p.goal)}${sec('Bối cảnh',p.context)}
+ <h2>${L('Tài liệu liên quan')}</h2>${p.source||p.docs.length?`<ul class=docs>${p.source?`<li><span class=muted>${L('Nguồn plan')}:</span> ${docLink(p.source,p.repo_path)}</li>`:''}${p.docs.map(x=>docItem(x,p.repo_path)).join('')}</ul>`:`<p class=muted>${L('Chưa có tài liệu liên quan')}</p>`}
+ <h2>${L('Thông tin')}</h2>${kvH(main)}<details class=pmore ${localStorage.getItem('atPlanMore')?'open':''} ontoggle="localStorage.setItem('atPlanMore',this.open?'1':'')"><summary>${L('Thêm thông tin')}</summary>${kvH(more)}</details>
+ <div class=pfoot><button class=btn-copy onclick="copyPlan(event,this)">${L('Copy cho agent')}</button></div>`;
+ P._plan=p}
+async function copyPlan(ev,btn){ev.stopPropagation();const p=$('#panel')._plan;if(!p)return;
+ const txt=`${p.id} — ${p.title}${p.repo?` (${p.repo})`:''}${p.source?`\n${L('Nguồn plan')}: ${p.source}`:''}`;
+ try{await navigator.clipboard.writeText(txt)}catch(_){const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}
+ const old=btn.innerHTML;btn.classList.add('ok');btn.innerHTML='✓ '+L('Đã copy');clearTimeout(btn._t);btn._t=setTimeout(()=>{btn.classList.remove('ok');btn.innerHTML=old},1400)}
 async function renderT(id){const t=await (await fetch('/api/task/'+id)).json();TK[t.id]=t;const P=$('#panel');P.classList.add('open');
  P.innerHTML=`<button class=x onclick="closeP()">×</button><h2>${t.id}${stp(stKey(t))}${t.progress}%</h2><h3 style="margin:4px 0">${esc(t.title)}</h3>
- <p class=pmeta>${who(t,true)}${t.plan_id?`<span class=tag title="${esc((PLANS.find(p=>p.id===t.plan_id)||{}).title||'')}">${t.plan_id}</span>`:''}${t.parent_id?`<a class=tag onclick="openT('${t.parent_id}')" title="${L('Task cha')}">↑ ${t.parent_id}</a>`:''}${t.priority==1?`<span class="tag warn">${L('Ưu tiên cao')}</span>`:t.priority==3?`<span class=tag>${L('Ưu tiên thấp')}</span>`:''}${t.assignee==='human'?` <span class=muted>${L('việc của Người — agent không tự nhận')}</span>`:''}</p>
- <div class=dueRow><b>🚩 ${L('Dự kiến bắt đầu')}</b><input type=date id=stD value="${t.start?t.start.slice(0,10):''}" onchange="saveStart('${t.id}')">${t.start?`<button onclick="$('#stD').value='';saveStart('${t.id}')">${L('Xoá')}</button>`:''}</div>
- <div class=dueRow><b>📅 ${L('Hạn')}</b><input type=date id=dueD value="${t.due_own?t.due_own.slice(0,10):''}" onchange="saveDue('${t.id}')"><input type=time id=dueT value="${t.due_own&&t.due_own.length>10?t.due_own.slice(11,16):''}" onchange="saveDue('${t.id}')">${t.due_own?`<button onclick="$('#dueD').value='';saveDue('${t.id}')">${L('Xoá hạn')}</button>`:''}${dueTag(t)}${t.due&&t.due_from?`<span class=muted>${L('theo')} ${t.due_from}</span>`:''}</div>
+ <p class=pmeta>${who(t,true)}${t.plan_id?`<a class=tag onclick="openP('${t.plan_id}')" title="${esc(L('Chi tiết plan'))}: ${esc((PLANS.find(p=>p.id===t.plan_id)||{}).title||'')}">📋 ${t.plan_id}</a>`:''}${t.parent_id?`<a class=tag onclick="openT('${t.parent_id}')" title="${L('Task cha')}">↑ ${t.parent_id}</a>`:''}${t.priority==1?`<span class="tag warn">${L('Ưu tiên cao')}</span>`:t.priority==3?`<span class=tag>${L('Ưu tiên thấp')}</span>`:''}${t.assignee==='human'?` <span class=muted>${L('việc của Người — agent không tự nhận')}</span>`:''}</p>
+ <div class=dueRow><b>${L('Dự kiến bắt đầu')}</b><input type=date id=stD value="${t.start?t.start.slice(0,10):''}" onchange="saveStart('${t.id}')">${t.start?`<button onclick="$('#stD').value='';saveStart('${t.id}')">${L('Xoá')}</button>`:''}</div>
+ <div class=dueRow><b>${L('Hạn')}</b><input type=date id=dueD value="${t.due_own?t.due_own.slice(0,10):''}" onchange="saveDue('${t.id}')"><input type=time id=dueT value="${t.due_own&&t.due_own.length>10?t.due_own.slice(11,16):''}" onchange="saveDue('${t.id}')">${t.due_own?`<button onclick="$('#dueD').value='';saveDue('${t.id}')">${L('Xoá hạn')}</button>`:''}${dueTag(t)}${t.due&&t.due_from?`<span class=muted>${L('theo')} ${t.due_from}</span>`:''}</div>
 ${(()=>{const ln=a=>a.length?a.map(x=>`<a onclick="openT('${x}')">${x}</a>`).join(', '):'—';
-  return `<div class=pkv><b>${L('Phụ thuộc:')}</b><span>${ln(t.depends_on)}</span><b>${L('Mở khoá:')}</b><span>${ln(t.dependents)}</span><b>${L('Phạm vi file:')}</b><span>${esc(t.scope.join(', '))||'—'}</span></div>`})()}
- ${t.started?`<p class=muted>${L('Thực tế: bắt đầu')} ${t.started}${t.finished?` · ${L('kết thúc')} ${t.finished}`:''}</p>`:''}
+  return kvH([['Phụ thuộc:',ln(t.depends_on)],['Mở khoá:',ln(t.dependents)],['Phạm vi file:',esc(t.scope.join(', '))||'—'],
+   ...(t.started?[['Thực tế: bắt đầu',t.started+(t.finished?` · ${L('kết thúc')} ${t.finished}`:'')]]:[])])})()}
  ${t.description?`<h2>${L('Mô tả')}</h2><pre>${esc(t.description)}</pre>`:''}${t.acceptance?`<h2>${L('Tiêu chí xong')}</h2><pre>${esc(t.acceptance)}</pre>`:''}
  <h2>${L('Tài liệu liên quan')}</h2>${t.docs.length||t.plan_source?`<ul class=docs>${t.docs.map(x=>`<li>${docLink(x,t.repo_path)}</li>`).join('')}${t.plan_source?`<li><span class=muted>${L('Nguồn plan')}:</span> ${docLink(t.plan_source,t.repo_path)}</li>`:''}</ul>`:`<p class=muted>${L('Chưa có tài liệu liên quan')}</p>`}
  ${t.children.length?`<h2>${L('Task con')}</h2>${t.children.map(card).join('')}`:''}
- ${t.summary?`<h2>${L('Kết quả / lý do')}</h2><pre>${esc(t.summary)}</pre>`:''}${t.outputs.length?`<p><b>${L('Output:')}</b> ${esc(t.outputs.join(', '))}</p>`:''}
+ ${t.summary?`<h2>${L('Kết quả / lý do')}</h2><pre>${esc(t.summary)}</pre>`:''}${t.outputs.length?kvH([['Output:',esc(t.outputs.join(', '))]]):''}
  <div class=actions><button onclick="act('${t.id}','todo')">${L('Trả về hàng chờ')}</button><button onclick="act('${t.id}','blocked',1)">${L('Chặn…')}</button>
  <button onclick="act('${t.id}','cancelled',1)">${L('Huỷ…')}</button><button onclick="act('${t.id}','done',1)">${L('Đánh dấu xong…')}</button>
  <button onclick="pri('${t.id}',${t.priority==1?2:1})">${L(t.priority==1?'Bỏ ưu tiên':'Ưu tiên')}</button>
@@ -605,16 +642,18 @@ ${(()=>{const ln=a=>a.length?a.map(x=>`<a onclick="openT('${x}')">${x}</a>`).joi
  <div class=actions><input id=nt placeholder="${L('Ghi chú / chỉ đạo cho task')}" style="flex:1;padding:4px 8px;border:1px solid var(--line);border-radius:6px"><button onclick="noteT('${t.id}')">${L('Ghi')}</button></div>
  <h2>${L('Nhật ký')}</h2>${t.events.map(e=>`<div class=ev><span class=ts>${e.ts}</span> <span class=tag>${L(KIND[e.kind]||e.kind)}</span>${e.progress!=null?' '+e.progress+'%':''} ${esc(e.message||'')}<div class=ts>${esc(e.actor||'')}</div></div>`).join('')}
  <div class=pfoot><button class=btn-copy onclick="copyTask(event,'${t.id}',this)">${L('Copy cho agent')}</button></div>`}
+const kvH=a=>`<div class="pkv soft">${a.map(([k,v])=>`<b>${L(k).replace(/:$/,'')}</b><span>${v}</span>`).join('')}</div>`;
 const TK={};const CPICON='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
 function agentText(t){const ctx=[t.plan_id,t.repo].filter(Boolean).join(', ');return `${t.id} — ${t.title}${ctx?` (${ctx})`:''}`}
 async function copyTask(ev,id,btn){ev.stopPropagation();const t=TK[id]||await (await fetch('/api/task/'+id)).json();const txt=agentText(t);
  try{await navigator.clipboard.writeText(txt)}catch(_){const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}
  const old=btn.innerHTML;btn.classList.add('ok');btn.innerHTML=btn.classList.contains('cp')?'✓':'✓ '+L('Đã copy');clearTimeout(btn._t);btn._t=setTimeout(()=>{btn.classList.remove('ok');btn.innerHTML=old},1400)}
-function closeP(){openTask=null;$('#panel').classList.remove('open');$('#mapBox').classList.remove('withpanel');if(typeof mapSel!=='undefined'&&mapSel){mapSel=null;mapHL(null)}}
+function closeP(){openTask=null;openPlan=null;markPinfo();$('#panel').classList.remove('open');$('#mapBox').classList.remove('withpanel');if(typeof mapSel!=='undefined'&&mapSel){mapSel=null;mapHL(null)}}
 // Bấm ra ngoài drawer (trừ chỗ mở task khác) hoặc nhấn Esc → đóng
 document.addEventListener('click',e=>{if(!$('#panel').classList.contains('open')||!e.target.isConnected)return;
- if(e.target.closest('#panel,[onclick*="openT"],.cp'))return;closeP()});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#panel').classList.contains('open'))closeP()});
+ if(e.target.closest('#panel,[onclick*="openT"],[onclick*="openP"],.cp'))return;closeP()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#panel').classList.contains('open'))closeP();
+ else if(e.key==='i'&&plan&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))openP(plan)});
 async function post(u,b){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});const j=await r.json();if(!r.ok)console.log(j.error);load()}
 function act(id,st,ask){let reason=null;if(ask){const el=$('#nt');reason=el.value||null;if(st==='blocked'&&!reason){el.placeholder=L('Nhập lý do chặn vào đây rồi bấm lại');el.focus();return}}post(`/api/task/${id}/status`,{status:st,reason})}
 /* Cần chú ý: Cái gì? / Tại sao? / Cần làm gì? */

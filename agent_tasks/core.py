@@ -198,7 +198,7 @@ def resolve_project(cwd: str | None, cfg: dict | None = None) -> dict | None:
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS plans(
   id INTEGER PRIMARY KEY, title TEXT NOT NULL, goal TEXT, source TEXT, repo TEXT,
-  status TEXT NOT NULL DEFAULT 'active', created_at REAL, updated_at REAL);
+  status TEXT NOT NULL DEFAULT 'active', created_at REAL, updated_at REAL, context TEXT, docs TEXT DEFAULT '[]');
 CREATE TABLE IF NOT EXISTS tasks(
   id INTEGER PRIMARY KEY, plan_id INTEGER REFERENCES plans(id), parent_id INTEGER REFERENCES tasks(id),
   key TEXT, title TEXT NOT NULL, description TEXT, acceptance TEXT, repo TEXT,
@@ -308,6 +308,13 @@ def connect(path: str | None = None) -> sqlite3.Connection:
             try:
                 con.execute(f"ALTER TABLE tasks ADD COLUMN {col} {ddl}")
             except sqlite3.OperationalError:  # phiên khác vừa thêm cùng lúc
+                pass
+    pcols = {r[1] for r in con.execute("PRAGMA table_info(plans)")}
+    for col, ddl in (("context", "TEXT"), ("docs", "TEXT DEFAULT '[]'")):  # nâng cấp DB cũ
+        if col not in pcols:
+            try:
+                con.execute(f"ALTER TABLE plans ADD COLUMN {col} {ddl}")
+            except sqlite3.OperationalError:
                 pass
     if "client" not in {r[1] for r in con.execute("PRAGMA table_info(sessions)")}:
         try:  # claude (hook) | codex | tên client MCP khác (server tự ghi)
@@ -577,14 +584,16 @@ def _repo_path(con, repo) -> str | None:
 
 # ───────────────────────── plan / task ─────────────────────────
 
-def create_plan(con, title, goal=None, source=None, repo=None, tasks=None, actor=None) -> dict:
+def create_plan(con, title, goal=None, source=None, repo=None, tasks=None, actor=None, context=None,
+                docs=None) -> dict:
     """tasks: [{key,title,description,acceptance,parent,depends_on:[key|T<id>],scope:[path],priority,repo,
     assignee:'agent'|'human', docs:[path|url], start/due:'YYYY-MM-DD [HH:MM]'|'DD/MM'}]"""
     tasks = tasks or []
     with tx(con):
         ts = now()
-        cur = con.execute("INSERT INTO plans(title,goal,source,repo,created_at,updated_at) VALUES(?,?,?,?,?,?)",
-                          (title, goal, source, repo, ts, ts))
+        cur = con.execute("INSERT INTO plans(title,goal,context,source,docs,repo,created_at,updated_at) "
+                          "VALUES(?,?,?,?,?,?,?,?)",
+                          (title, goal, context, source, json.dumps(list(docs or []), ensure_ascii=False), repo, ts, ts))
         plan_id = cur.lastrowid
         _event(con, None, plan_id, "plan_created", title, actor=actor)
         keymap = _insert_tasks(con, plan_id, tasks, repo, actor)
@@ -1020,6 +1029,59 @@ def list_plans(con, include_closed=False) -> list[dict]:
                     "pct_done": round(100 * cnt.get("done", 0) / total) if total else 0,
                     "created": fmt_ts(p["created_at"])})
     return out
+
+
+def _plan_row(con, plan_id) -> sqlite3.Row:
+    r = con.execute("SELECT * FROM plans WHERE id=?", (pid(plan_id),)).fetchone()
+    if not r:
+        raise TaskError(f"không có plan {plan_id}")
+    return r
+
+
+def update_plan(con, plan_id, actor=None, **f) -> dict:
+    """Sửa thông tin plan: title, goal, context, source, repo; docs (thay toàn bộ), add_docs (thêm vào)."""
+    r = _plan_row(con, plan_id)
+    with tx(con):
+        sets, vals = [], []
+        for k in ("title", "goal", "context", "source", "repo"):
+            if f.get(k) is not None:
+                sets.append(f"{k}=?")
+                vals.append(f[k] or None if k != "title" else f[k])
+        if f.get("docs") is not None or f.get("add_docs"):
+            docs = list(f["docs"]) if f.get("docs") is not None else json.loads(r["docs"] or "[]")
+            docs += [x for x in f.get("add_docs") or [] if x not in docs]
+            sets.append("docs=?")
+            vals.append(json.dumps(docs, ensure_ascii=False))
+        if sets:
+            con.execute(f"UPDATE plans SET {','.join(sets)}, updated_at=? WHERE id=?", (*vals, now(), r["id"]))
+            _event(con, None, r["id"], "plan_edited", ", ".join(k for k, v in f.items() if v is not None), actor=actor)
+    return get_plan(con, plan_id)
+
+
+def get_plan(con, plan_id) -> dict:
+    """Chi tiết plan: mục tiêu, bối cảnh, tài liệu, metadata, thống kê task, đợt song song, mốc thời gian."""
+    r = _plan_row(con, plan_id)
+    p = next((x for x in list_plans(con, include_closed=True) if x["id"] == f"P{r['id']}"), {})
+    leaves = con.execute("SELECT * FROM tasks WHERE plan_id=? AND id NOT IN "
+                         "(SELECT DISTINCT parent_id FROM tasks WHERE parent_id IS NOT NULL)", (r["id"],)).fetchall()
+    starts = [x["start_at"] for x in leaves if x["start_at"]]
+    dues = [d for d in (_eff_due(con, x)[0] for x in leaves) if d]
+    acts = [x["started_at"] for x in leaves if x["started_at"]]
+    owners = sorted({x["owner"] for x in leaves if x["owner"]})
+    repos = sorted({x["repo"] for x in leaves if x["repo"]} | ({r["repo"]} if r["repo"] else set()))
+    last = con.execute("SELECT MAX(ts) FROM events WHERE plan_id=?", (r["id"],)).fetchone()[0]
+    created_by = con.execute("SELECT actor FROM events WHERE plan_id=? AND kind='plan_created' ORDER BY id LIMIT 1",
+                             (r["id"],)).fetchone()
+    return {**p, "id": f"P{r['id']}", "title": r["title"], "goal": r["goal"], "context": r["context"],
+            "source": r["source"], "docs": json.loads(r["docs"] or "[]"), "repo": r["repo"],
+            "repo_path": _repo_path(con, r["repo"]), "status": r["status"],
+            "created": fmt_ts(r["created_at"]), "updated": fmt_ts(r["updated_at"]), "last_event": fmt_ts(last),
+            "created_by": created_by["actor"] if created_by else None,
+            "planned_start": fmt_start(min(starts)) if starts else None,
+            "planned_due": fmt_due(max(dues)) if dues else None,
+            "actual_start": fmt_ts(min(acts)) if acts else None,
+            "human_tasks": sum(1 for x in leaves if x["assignee"] == "human"),
+            "owners": owners, "repos": repos, "waves": waves(con, r["id"])}
 
 
 def set_plan_status(con, plan_id, status) -> dict:

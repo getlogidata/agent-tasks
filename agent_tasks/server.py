@@ -101,7 +101,8 @@ def _run(fn, *a, **kw) -> Any:
 
 @mcp.tool()
 def plan_create(title: str, tasks: list[dict], goal: str | None = None, source: str | None = None,
-                repo: str | None = None, agent: str = "main") -> dict:
+                repo: str | None = None, context: str | None = None, docs: list[str] | None = None,
+                agent: str = "main") -> dict:
     """Tạo plan + toàn bộ task một lần (nguyên tử).
     tasks: [{key, title, description?, acceptance?, parent?(key), depends_on?[key|"T12"], scope?[path],
     priority?(1 cao|2|3 thấp), repo?, assignee?("agent" mặc định | "human"), docs?[path|url],
@@ -111,8 +112,11 @@ def plan_create(title: str, tasks: list[dict], goal: str | None = None, source: 
     assignee = ai làm: "agent" (AI Agent) hoặc "human" (Người — việc agent không tự làm được: duyệt, đăng nhập,
     cấp quyền, quyết định, thao tác tay…). docs = tài liệu sinh ra task / liên quan để rà soát (spec, plan,
     research, issue, link). source = đường dẫn file research/plan gốc.
+    Thông tin plan (hiện ở drawer "Chi tiết plan" trên dashboard): goal = mục tiêu / kết quả mong muốn (1–3 câu);
+    context = bối cảnh: vì sao làm, hiện trạng, ràng buộc, quyết định đã chốt (markdown ngắn);
+    docs = tài liệu liên quan của cả plan (file .md, thư mục, link) — ngoài source.
     Trả về map key→id, các đợt song song (waves) và đợt sẵn sàng đầu tiên."""
-    return _run(core.create_plan, title, goal, source, repo or _cur_project(), tasks, agent)
+    return _run(core.create_plan, title, goal, source, repo or _cur_project(), tasks, agent, context, docs)
 
 
 @mcp.tool()
@@ -141,6 +145,22 @@ def task_update(task_id: str, title: str | None = None, description: str | None 
 def plan_list(include_closed: bool = False) -> list[dict] | dict:
     """Danh sách plan + % hoàn thành."""
     return _run(core.list_plans, include_closed)
+
+
+@mcp.tool()
+def plan_get(plan_id: str) -> dict:
+    """Chi tiết plan: mục tiêu, bối cảnh, tài liệu, nguồn, metadata, thống kê task, đợt song song, mốc thời gian."""
+    return _run(core.get_plan, plan_id)
+
+
+@mcp.tool()
+def plan_update(plan_id: str, title: str | None = None, goal: str | None = None, context: str | None = None,
+                source: str | None = None, docs: list[str] | None = None, add_docs: list[str] | None = None,
+                agent: str = "main") -> dict:
+    """Sửa thông tin plan: title, goal (mục tiêu), context (bối cảnh), source (file plan gốc);
+    docs = thay toàn bộ tài liệu liên quan, add_docs = thêm vào. "" = xoá trường đó."""
+    return _run(core.update_plan, plan_id, agent, title=title, goal=goal, context=context, source=source,
+                docs=docs, add_docs=add_docs)
 
 
 @mcp.tool()
