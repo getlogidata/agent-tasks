@@ -26,7 +26,8 @@ QUY TẮC BẮT BUỘC khi làm việc thuộc một plan/task:
 4. Kết thúc: LUÔN gọi task_finish (done | failed | blocked | paused) với summary = kết quả + bằng chứng + bước tiếp.
    Không bao giờ dừng khi task của mình còn in_progress mà không cập nhật.
 5. Giao subagent: truyền task_id cho subagent và yêu cầu nó tự task_start/task_progress/task_finish.
-agent = nhãn người làm, ví dụ "main", "sub:<tên>".
+6. Động tới ≥2 task cùng lúc (dời hạn, đổi trạng thái, đóng loạt, ghi chú…) → MỘT lần task_batch, không gọi lặp.
+agent =nhãn người làm, ví dụ "main", "sub:<tên>".
 PHÂN BIỆT 2 nghĩa của "update/cập nhật":
 - "update version agent-tasks", "update/upgrade/cập nhật/nâng cấp agent-tasks" (tên phần mềm, không kèm mã task/plan), "cài bản mới agent-tasks",
   "pull agent-tasks mới" = NÂNG CẤP PHẦN MỀM → gọi upgrade_software. KHÔNG sửa task nào.
@@ -201,6 +202,24 @@ def task_set_status(task_id: str, status: str, reason: str | None = None, agent:
 def task_note(task_id: str, message: str, agent: str = "main") -> dict:
     """Ghi chú vào nhật ký task (quyết định, phát hiện, ảnh hưởng tới task khác)."""
     return _run(core.note, task_id, message, agent)
+
+
+@mcp.tool()
+def task_batch(ops: list[dict], atomic: bool = False, agent: str = "main") -> dict:
+    """Cập nhật NHIỀU task trong MỘT lần gọi — dùng thay cho gọi lặp task_update/task_set_status/task_finish/
+    task_progress/task_note/task_start khi động tới ≥2 task.
+    ops: [{op, task_id: "T12" | task_ids: ["T12","T13"], ...trường của op, agent?}]
+      update     : title, description, acceptance, priority, scope, parent, add_depends_on, remove_depends_on,
+                   assignee, docs, add_docs, due, start   (như task_update)
+      set_status : status, reason                          (như task_set_status)
+      finish     : status, summary, outputs, why, action   (như task_finish)
+      progress   : message, percent, milestone             (như task_progress)
+      note       : message                                 (như task_note)
+      start      : force                                   (như task_start)
+    task_ids = áp cùng thao tác cho nhiều task (vd. dời hạn 5 task, huỷ cả loạt). Lệnh chạy theo thứ tự.
+    atomic=false (mặc định): lệnh lỗi được bỏ qua, phần còn lại vẫn ghi; atomic=true: một lỗi → không ghi gì.
+    Trường lạ / op sai bị từ chối trước khi ghi bất cứ gì. Trả về results từng lệnh + unlocked."""
+    return _run(core.batch_tasks, ops, atomic, agent, _sid())
 
 
 @mcp.tool()

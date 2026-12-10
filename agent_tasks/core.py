@@ -318,17 +318,31 @@ def connect(path: str | None = None) -> sqlite3.Connection:
 
 
 class tx:
-    """Giao dịch ghi IMMEDIATE — khoá ghi ngay để claim task là nguyên tử giữa nhiều phiên."""
+    """Giao dịch ghi IMMEDIATE — khoá ghi ngay để claim task là nguyên tử giữa nhiều phiên.
+    Lồng được: đã ở trong giao dịch (task_batch atomic) thì dùng SAVEPOINT — lỗi chỉ huỷ phần của lệnh con."""
+
+    _n = 0
 
     def __init__(self, con):
         self.con = con
+        self.sp = None
 
     def __enter__(self):
-        self.con.execute("BEGIN IMMEDIATE")
+        if self.con.in_transaction:
+            tx._n += 1
+            self.sp = f"sp{tx._n}"
+            self.con.execute(f"SAVEPOINT {self.sp}")
+        else:
+            self.con.execute("BEGIN IMMEDIATE")
         return self.con
 
     def __exit__(self, et, ev, tb):
-        self.con.execute("ROLLBACK" if et else "COMMIT")
+        if self.sp:
+            if et:
+                self.con.execute(f"ROLLBACK TO {self.sp}")
+            self.con.execute(f"RELEASE {self.sp}")
+        else:
+            self.con.execute("ROLLBACK" if et else "COMMIT")
 
 
 # ───────────────────────── tiện ích ─────────────────────────
@@ -796,6 +810,94 @@ def note(con, task_id, message, actor=None) -> dict:
 
 def get_task(con, task_id) -> dict:
     return task_dict(con, _task_row(con, tid(task_id)), detail=True)
+
+
+# ───────────────────────── batch ─────────────────────────
+
+_UPDATE_FIELDS = ("title", "description", "acceptance", "priority", "scope", "parent", "add_depends_on",
+                  "remove_depends_on", "assignee", "docs", "add_docs", "due", "start")
+_BATCH_OPS = {  # op -> trường được phép (ngoài op/task_id/task_ids/agent)
+    "update": _UPDATE_FIELDS,
+    "set_status": ("status", "reason"),
+    "finish": ("status", "summary", "outputs", "why", "action"),
+    "progress": ("message", "percent", "milestone"),
+    "note": ("message",),
+    "start": ("force",),
+}
+
+
+def _batch_one(con, op, task_id, o, actor, session_id) -> dict:
+    a = o.get("agent") or actor
+    if op == "update":
+        r = update_task(con, task_id, a, **{k: o[k] for k in _UPDATE_FIELDS if k in o})
+        return {"status": r["status"], "due": r["due"], "start": r["start"]}
+    if op == "set_status":
+        r = set_status(con, task_id, o.get("status"), o.get("reason"), a)
+        return {"status": r["status"]}
+    if op == "finish":
+        r = finish_task(con, task_id, o.get("status"), o.get("summary"), o.get("outputs"), o.get("agent"),
+                        session_id, o.get("why"), o.get("action"))
+        return {"status": o.get("status"), "unlocked": r["unlocked"]}
+    if op == "progress":
+        progress_task(con, task_id, o.get("message"), o.get("percent"), bool(o.get("milestone")), o.get("agent"),
+                      session_id)
+        return {}
+    if op == "note":
+        note(con, task_id, o.get("message"), a)
+        return {}
+    r = start_task(con, task_id, a, session_id, bool(o.get("force")))  # op == "start"
+    return {"status": r["task"]["status"]}
+
+
+def batch_tasks(con, ops, atomic=False, actor="main", session_id=None) -> dict:
+    """Nhiều thao tác trên nhiều task trong một lần gọi. ops: [{op, task_id | task_ids:[...], ...trường của op}].
+    op: update | set_status | finish | progress | note | start (trường như tool đơn tương ứng).
+    task_ids = áp cùng thao tác cho nhiều task. atomic=True: một lệnh lỗi → huỷ toàn bộ;
+    False (mặc định): lệnh lỗi bị bỏ qua, các lệnh còn lại vẫn ghi, kết quả từng lệnh ở results."""
+    if not isinstance(ops, list) or not ops:
+        raise TaskError("ops phải là danh sách khác rỗng")
+    # kiểm trước cú pháp toàn bộ lệnh, để lỗi gõ sai không ghi dở nửa chừng
+    steps = []
+    for i, o in enumerate(ops):
+        if not isinstance(o, dict):
+            raise TaskError(f"ops[{i}] phải là object")
+        op = o.get("op")
+        if op not in _BATCH_OPS:
+            raise TaskError(f"ops[{i}].op={op!r} không hợp lệ — chọn: {', '.join(_BATCH_OPS)}")
+        bad = set(o) - {"op", "task_id", "task_ids", "agent", *_BATCH_OPS[op]}
+        if bad:
+            raise TaskError(f"ops[{i}] ({op}) có trường lạ: {', '.join(sorted(bad))}")
+        ids = o.get("task_ids") or ([o["task_id"]] if o.get("task_id") is not None else [])
+        if isinstance(ids, (str, int)):
+            ids = [ids]
+        if not ids:
+            raise TaskError(f"ops[{i}] ({op}) thiếu task_id/task_ids")
+        steps += [(i, op, f"T{tid(t)}", o) for t in ids]
+
+    results, unlocked = [], []
+
+    def run_all():
+        for i, op, t, o in steps:
+            try:
+                res = {"i": i, "op": op, "task_id": t, "ok": True, **_batch_one(con, op, t, o, actor, session_id)}
+            except TaskError as e:
+                if atomic:
+                    raise TaskError(f"ops[{i}] {op} {t}: {e} — đã huỷ toàn bộ batch (atomic)") from None
+                res = {"i": i, "op": op, "task_id": t, "ok": False, "error": str(e)}
+            unlocked.extend(res.pop("unlocked", []))
+            results.append(res)
+
+    if atomic:
+        with tx(con):
+            run_all()
+    else:
+        run_all()
+    failed = sum(1 for r in results if not r["ok"])
+    out = {"ok": failed == 0, "applied": len(results) - failed, "failed": failed, "results": results}
+    if unlocked:
+        out["unlocked"] = list(dict.fromkeys(x for x in unlocked if x.split(" ", 1)[0] not in
+                                             {r["task_id"] for r in results if r["op"] == "finish" and r["ok"]}))
+    return out
 
 
 def list_tasks(con, plan_id=None, status=None, repo=None, owner=None, active_only=False) -> list[dict]:

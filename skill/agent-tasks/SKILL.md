@@ -14,7 +14,7 @@ tên thư mục gốc của repo (gốc git), cũng là giá trị mặc định
 | User nói | Nghĩa | Làm |
 |---|---|---|
 | "**update version agent-tasks**", "update / upgrade / cập nhật / nâng cấp **agent-tasks**", "cài bản mới agent-tasks", "pull agent-tasks mới" | Nâng cấp phần mềm | `upgrade_software` → báo kết quả + nhắc mở phiên mới. Không đụng task nào |
-| "cập nhật **task T12**", "update tiến độ", "cập nhật trạng thái", "báo cáo task" | Trạng thái task | `task_progress` / `task_finish` / `task_set_status` / `report` |
+| "cập nhật **task T12**", "update tiến độ", "cập nhật trạng thái", "báo cáo task" | Trạng thái task | `task_progress` / `task_finish` / `task_set_status` / `report` (nhiều task ⇒ `task_batch`) |
 
 Dấu hiệu: có tên phần mềm `agent-tasks` (có gạch nối) và không kèm mã task/plan ⇒ nâng cấp. Không chắc ⇒ hỏi 1 câu.
 Không có tool `upgrade_software` (bản cũ) ⇒ chạy `python3 <thư mục repo agent-tasks>/install.py update`.
@@ -57,6 +57,26 @@ task_finish(T, status, summary, outputs)
 - Cần user quyết mà không chặn task ⇒ `alert_raise(what, why, action, task_id)`; đã chốt/hết hiệu lực ⇒ `alert_resolve(id, resolution)`.
 - Phát hiện ảnh hưởng task khác ⇒ `task_note` vào task đó, hoặc `task_add`/`task_update` (thêm phụ thuộc).
 - Hook Stop chặn kết thúc lượt nếu task bạn giữ còn `in_progress` mà lượt này chưa cập nhật.
+
+### Cập nhật nhiều task một lần — `task_batch`
+
+Động tới ≥ 2 task (dời hạn cả loạt, huỷ/mở lại nhiều task, đóng các task đã làm xong, ghi chú hàng loạt) ⇒ **một**
+lần `task_batch`, không gọi lặp từng tool:
+
+```
+task_batch(ops=[
+  {"op": "update",     "task_ids": ["T12", "T13", "T14"], "due": "2026-12-20"},
+  {"op": "set_status", "task_ids": ["T20", "T21"], "status": "cancelled", "reason": "bỏ theo quyết định 10/12"},
+  {"op": "finish",     "task_id": "T15", "status": "done", "summary": "…", "outputs": ["abc123"]},
+  {"op": "note",       "task_id": "T16", "message": "T15 đổi schema, cần rà lại"}
+], atomic=false)
+```
+
+- `op`: `update` · `set_status` · `finish` · `progress` · `note` · `start` — trường giống tool đơn tương ứng.
+- `task_ids` = áp cùng thao tác cho nhiều task; lệnh chạy theo thứ tự (start → progress → finish cùng task được).
+- `atomic=false` (mặc định): lệnh lỗi bỏ qua, phần còn lại vẫn ghi — đọc `results[].ok/error`.
+  `atomic=true`: một lỗi ⇒ không ghi gì (dùng khi các thay đổi phải đi cùng nhau).
+- Op sai / trường lạ bị từ chối trước khi ghi bất cứ gì. `unlocked` gộp từ mọi `finish(done)`.
 
 ## 3. Chạy song song
 
