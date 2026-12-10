@@ -77,7 +77,12 @@ class H(BaseHTTPRequestHandler):
             if m:
                 con = core.connect()
                 try:
-                    return self._send(200, core.get_task(con, m.group(1)))
+                    t = core.get_task(con, m.group(1))
+                    # cùng cách tính với /api/state để panel và thẻ hiện cùng nhãn Ready/To do
+                    if t.get("status") == "todo":
+                        nxt = core.ready_tasks(con, t.get("plan_id"), limit=50, include_human=True)["parallel_batch"]
+                        t["ready"] = t["id"] in {x["id"] for x in nxt}
+                    return self._send(200, t)
                 finally:
                     con.close()
             self._send(404, {"error": "not found"})
