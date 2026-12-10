@@ -86,6 +86,8 @@ aside h2,.panel h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;
 .who.human{background:#ffedd5;color:#9a4b00}.who.agent{background:#ede7fb;color:#5b34a8}
 .card.human{background:#fffaf3}
 .tag.due{font-variant-numeric:tabular-nums}.tag.due.soon{background:#fff1d6;color:#8a5a00;font-weight:600}.tag.due.overdue{background:#fde3e3;color:#a12d2d;font-weight:600}
+.pmeta{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:6px 0}.pmeta a.tag{cursor:pointer;text-decoration:none}
+.pkv{display:grid;grid-template-columns:max-content 1fr;gap:2px 10px;margin:8px 0;font-size:12.5px}.pkv a{color:var(--blue);cursor:pointer}.pkv span{word-break:break-word}
 .dueRow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}.dueRow input{padding:3px 6px;border:1px solid var(--line);border-radius:6px;font:inherit}
 .dueRow button{padding:3px 9px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer}.dueRow button:hover{background:#f0f3f8}
 .tq{position:relative;display:flex;align-items:center}.tq input{width:230px;padding:4px 26px 4px 8px;border:1px solid var(--line);border-radius:6px}
@@ -272,7 +274,7 @@ const EN={'Tổng quan':'Overview','Bảng task':'Task board','Nhật ký':'Log'
  'Ẩn cột Cần chú ý để rộng chỗ cho bảng / sơ đồ':'Hide the Needs attention panel to give the board / map more room','Cột':'Columns','Sơ đồ':'Map','Đợt':'Wave','song song':'in parallel',
  'Mỗi cột là một đợt: task cùng cột chạy song song được':'Each column is a wave: tasks in the same column can run in parallel',
  'mũi tên: làm trước → làm sau':'arrow: do first → do next','Rê chuột vào task để sáng chuỗi phụ thuộc':'Hover a task to light up its dependency chain','Sắp đến hạn':'Due soon','sắp đến hạn':'due soon','quá hạn':'overdue','Quá hạn':'Overdue',
- 'còn':'due in','ngày':'d','Hạn':'Due','Dự kiến':'Planned','Dự kiến bắt đầu':'Planned start','theo':'from','Xoá hạn':'Clear due date','sắp đến hạn (≤ 2 ngày)':'due within 2 days','Tìm task… ( / )':'Search tasks… ( / )','Xoá':'Clear','Không có task khớp':'No matching tasks','Đang mở':'Open','Tất cả task đang mở':'All open tasks','Không có plan khớp':'No matching plans',
+ 'còn':'due in','ngày':'d','Hạn':'Due','Dự kiến':'Planned','Dự kiến bắt đầu':'Start','Ưu tiên cao':'High priority','Ưu tiên thấp':'Low priority','Task cha':'Parent task','Thực tế: bắt đầu':'Actual: started','kết thúc':'finished','theo':'from','Xoá hạn':'Clear due date','sắp đến hạn (≤ 2 ngày)':'due within 2 days','Tìm task… ( / )':'Search tasks… ( / )','Xoá':'Clear','Không có task khớp':'No matching tasks','Đang mở':'Open','Tất cả task đang mở':'All open tasks','Không có plan khớp':'No matching plans',
  'Đã đóng':'Closed','đã đóng':'closed','Thu gọn':'Collapse','Mở danh sách plan':'Show plan list','ok':'ok',
  'Cái gì?':'What?','Tại sao?':'Why?','Cần làm gì?':'To do?','Đã xử lý':'Resolved','Ẩn':'Hide',
  'Đánh dấu đã xử lý / hết hiệu lực':'Mark resolved / no longer relevant','Ẩn đến khi có diễn biến mới':'Hide until something changes',
@@ -325,9 +327,11 @@ function asideBtn(){const n=$('#asideN');n.textContent=ATT_N||'';n.style.display
 function toggleAside(){const off=$('#boardView').classList.toggle('noaside');localStorage.setItem('atAsideOff',off?'1':'');asideBtn();if(bview==='map')drawEdges()}
 if(localStorage.getItem('atAsideOff'))$('#boardView').classList.add('noaside');
 /* Sơ đồ / Gantt: khung cao tới sát đáy cửa sổ (ít task cũng không co lên) → thanh cuộn ngang luôn nằm ở đáy */
-function fitBox(){['#mapBox','#ganttBox'].forEach(q=>{const b=$(q);if(b.style.display!=='block')return;
- const top=b.getBoundingClientRect().top+scrollY;b.style.height=Math.max(240,innerHeight-top-12)+'px'})}
-addEventListener('resize',fitBox);
+function fitBox(){const hd=document.querySelector('header').offsetHeight,sd=$('#side');sd.style.top=hd+'px';sd.style.height=`calc(100vh - ${hd}px)`; // header cao thật, không ghi cứng
+ ['#mapBox','#ganttBox'].forEach(q=>{const b=$(q);if(b.style.display!=='block')return;
+ const top=b.getBoundingClientRect().top+scrollY,pb=parseFloat(getComputedStyle(b.closest('main')||b).paddingBottom)||0;
+ b.style.height=Math.max(240,Math.floor(innerHeight-top-pb))+'px'})}
+addEventListener('resize',fitBox);fitBox();
 function setBView(v){if(!['cols','map','gantt'].includes(v))v='cols';bview=v;localStorage.setItem('atBView',v);mapSig='';gSig='';mapQ='';
  $('#board').style.display=v==='cols'?'':'none';$('#mapBox').style.display=v==='map'?'block':'none';
  $('#ganttBox').style.display=v==='gantt'?'block':'none';$('#gTools').style.display=v==='gantt'?'flex':'none';
@@ -533,14 +537,14 @@ function setPlan(p){plan=p===plan?'':p;history.replaceState(null,'',plan?'?plan=
 async function openT(id){openTask=id;renderT(id,true)}
 async function renderT(id){const t=await (await fetch('/api/task/'+id)).json();TK[t.id]=t;const P=$('#panel');P.classList.add('open');
  P.innerHTML=`<button class=x onclick="closeP()">×</button><h2>${t.id} · ${stName(t.status)} · ${t.progress}%</h2><h3 style="margin:4px 0">${esc(t.title)}</h3>
- <p style="margin:6px 0">${who(t,true)}${t.assignee==='human'?` <span class=muted>${L('việc của Người — agent không tự nhận')}</span>`:''}</p>
+ <p class=pmeta>${who(t,true)}${t.plan_id?`<span class=tag title="${esc((PLANS.find(p=>p.id===t.plan_id)||{}).title||'')}">${t.plan_id}</span>`:''}${t.parent_id?`<a class=tag onclick="openT('${t.parent_id}')" title="${L('Task cha')}">↑ ${t.parent_id}</a>`:''}${t.priority==1?`<span class="tag warn">${L('Ưu tiên cao')}</span>`:t.priority==3?`<span class=tag>${L('Ưu tiên thấp')}</span>`:''}${t.assignee==='human'?` <span class=muted>${L('việc của Người — agent không tự nhận')}</span>`:''}</p>
  <div class=dueRow><b>🚩 ${L('Dự kiến bắt đầu')}</b><input type=date id=stD value="${t.start?t.start.slice(0,10):''}" onchange="saveStart('${t.id}')">${t.start?`<button onclick="$('#stD').value='';saveStart('${t.id}')">${L('Xoá')}</button>`:''}</div>
  <div class=dueRow><b>📅 ${L('Hạn')}</b><input type=date id=dueD value="${t.due_own?t.due_own.slice(0,10):''}" onchange="saveDue('${t.id}')"><input type=time id=dueT value="${t.due_own&&t.due_own.length>10?t.due_own.slice(11,16):''}" onchange="saveDue('${t.id}')">${t.due_own?`<button onclick="$('#dueD').value='';saveDue('${t.id}')">${L('Xoá hạn')}</button>`:''}${dueTag(t)}${t.due&&t.due_from?`<span class=muted>${L('theo')} ${t.due_from}</span>`:''}</div>
- <div class=muted>${t.plan_id||''} ${t.parent_id?'· '+L('cha')+' '+t.parent_id:''} · ${L('người làm')} ${esc(t.owner||'-')} · ${L('ưu tiên')} ${t.priority}</div>
- <p class=muted>${L('Bắt đầu')} ${t.started||'-'} · ${L('Xong')} ${t.finished||'-'}</p>
+${(()=>{const ln=a=>a.length?a.map(x=>`<a onclick="openT('${x}')">${x}</a>`).join(', '):'—';
+  return `<div class=pkv><b>${L('Phụ thuộc:')}</b><span>${ln(t.depends_on)}</span><b>${L('Mở khoá:')}</b><span>${ln(t.dependents)}</span><b>${L('Phạm vi file:')}</b><span>${esc(t.scope.join(', '))||'—'}</span></div>`})()}
+ ${t.started?`<p class=muted>${L('Thực tế: bắt đầu')} ${t.started}${t.finished?` · ${L('kết thúc')} ${t.finished}`:''}</p>`:''}
  ${t.description?`<h2>${L('Mô tả')}</h2><pre>${esc(t.description)}</pre>`:''}${t.acceptance?`<h2>${L('Tiêu chí xong')}</h2><pre>${esc(t.acceptance)}</pre>`:''}
- <h2>📄 ${L('Tài liệu liên quan')}</h2>${t.docs.length||t.plan_source?`<ul class=docs>${t.docs.map(x=>`<li>${docLink(x,t.repo_path)}</li>`).join('')}${t.plan_source?`<li><span class=muted>${L('Nguồn plan')}:</span> ${docLink(t.plan_source,t.repo_path)}</li>`:''}</ul>`:`<p class=muted>${L('Chưa có tài liệu liên quan')}</p>`}
- <p><b>${L('Phụ thuộc:')}</b> ${t.depends_on.join(', ')||'—'} &nbsp; <b>${L('Mở khoá:')}</b> ${t.dependents.join(', ')||'—'}<br><b>${L('Phạm vi file:')}</b> ${esc(t.scope.join(', '))||'—'}</p>
+ <h2>${L('Tài liệu liên quan')}</h2>${t.docs.length||t.plan_source?`<ul class=docs>${t.docs.map(x=>`<li>${docLink(x,t.repo_path)}</li>`).join('')}${t.plan_source?`<li><span class=muted>${L('Nguồn plan')}:</span> ${docLink(t.plan_source,t.repo_path)}</li>`:''}</ul>`:`<p class=muted>${L('Chưa có tài liệu liên quan')}</p>`}
  ${t.children.length?`<h2>${L('Task con')}</h2>${t.children.map(card).join('')}`:''}
  ${t.summary?`<h2>${L('Kết quả / lý do')}</h2><pre>${esc(t.summary)}</pre>`:''}${t.outputs.length?`<p><b>${L('Output:')}</b> ${esc(t.outputs.join(', '))}</p>`:''}
  <div class=actions><button onclick="act('${t.id}','todo')">${L('Trả về hàng chờ')}</button><button onclick="act('${t.id}','blocked',1)">${L('Chặn…')}</button>
