@@ -206,7 +206,7 @@ ul.al{list-style:none;padding:0;margin:0}.al>li{border:1px solid var(--line);bor
   <div class="srail"><button class="scol" onclick="toggleSide()" title="Mở danh sách plan">›</button><span class="cur" id="sideCur"></span></div>
   <div class="sfull">
     <div class="stop"><input id="sq" data-i18n-ph placeholder="Tìm plan…"><button class="scol" onclick="toggleSide()" title="Thu gọn">‹</button></div>
-    <div class="flt" id="sflt"><button data-f="open" data-i18n>Đang mở</button><button data-f="run" data-i18n>Đang chạy</button><button data-f="att" data-i18n>Cần chú ý</button><button data-f="due" data-i18n>Sắp đến hạn</button></div>
+    <div class="flt" id="sflt"><button data-f="all" data-i18n>Tất cả</button><button data-f="open" data-i18n>Đang mở</button><button data-f="run" data-i18n>Đang chạy</button><button data-f="att" data-i18n>Cần chú ý</button><button data-f="due" data-i18n>Sắp đến hạn</button></div>
     <div id="sideList"></div>
   </div>
 </nav>
@@ -569,11 +569,12 @@ async function load(){const r=await fetch('/api/state?done='+($('#showDone').che
 
  if(openTask&&!($('#nt')&&$('#nt').value))renderT(openTask);else if(openPlan)renderP(openPlan)}
 /* ───────── Cột trái ───────── */
-let PLANS=[],sf=localStorage.getItem('atSideF')||'open',sq='',showClosed=false;
+let PLANS=[],sf=['all','open','run','att','due'].includes(localStorage.getItem('atSideF'))?localStorage.getItem('atSideF'):'open',sq='',showClosed=false;
 const shut=JSON.parse(localStorage.getItem('atSideShut')||'{}');
 function toggleSide(){const c=$('#shell').classList.toggle('collapsed');localStorage.setItem('atSideCollapsed',c?'1':'')}
 function toggleGrp(g){shut[g]=!shut[g];localStorage.setItem('atSideShut',JSON.stringify(shut));renderSide()}
-const nAtt=p=>(p.counts.blocked||0)+(p.counts.failed||0),nRun=p=>p.counts.in_progress||0,nDue=p=>(p.overdue||0)+(p.due_soon||0);
+const nAtt=p=>(p.counts.blocked||0)+(p.counts.failed||0),nRun=p=>p.counts.in_progress||0,nDue=p=>(p.overdue||0)+(p.due_soon||0),
+ pDone=p=>p.total>0&&(p.counts.done||0)+(p.counts.cancelled||0)>=p.total;
 function pBadge(p){const a=nAtt(p),r=nRun(p);return (p.overdue?`<span class="tag err" title="${p.overdue} ${esc(L('quá hạn'))}">⏰ ${p.overdue}</span>`:p.due_soon?`<span class="tag warn" title="${p.due_soon} ${esc(L('sắp đến hạn'))}">⏰ ${p.due_soon}</span>`:'')+(a?`<span class="tag err" title="${a} ${esc(L('chặn/lỗi'))}">! ${a}</span>`:'')+(r?`<span class="tag run" title="${r} ${esc(L('chạy'))}">▶ ${r}</span>`:'')+
  (p.total&&!a&&!r&&p.pct_done===100?`<span class="tag ok" title="${esc(L('xong'))}">✓</span>`:'')}
 function plRow(p){return `<div class="pl ${p.id===plan?'on':''} ${p.status!=='active'?'closed':''}" onclick="setPlan('${p.id}')" title="${esc(p.id+' '+p.title)} · ${p.counts.done||0}/${p.total} ${esc(L('xong'))}">
@@ -581,7 +582,7 @@ function plRow(p){return `<div class="pl ${p.id===plan?'on':''} ${p.status!=='ac
 function renderSide(){const match=p=>!sq||(p.id+' '+p.title+' '+(p.repo||'')).toLowerCase().includes(sq);
  const act=PLANS.filter(p=>p.status==='active'),closed=PLANS.filter(p=>p.status!=='active'&&match(p));
  const open=act.reduce((a,p)=>a+p.total-(p.counts.done||0)-(p.counts.cancelled||0),0);
- const xs=act.filter(p=>match(p)&&(sf==='open'||(sf==='run'&&nRun(p))||(sf==='att'&&nAtt(p))||(sf==='due'&&nDue(p))));
+ const xs=act.filter(p=>match(p)&&(sf==='all'||(sf==='open'&&!pDone(p))||(sf==='run'&&nRun(p))||(sf==='att'&&nAtt(p))||(sf==='due'&&nDue(p))));
  const groups={};xs.forEach(p=>(groups[p.repo||'-']=groups[p.repo||'-']||[]).push(p));
  const gl=Object.entries(groups).sort((a,b)=>Math.max(...b[1].map(p=>+p.id.slice(1)))-Math.max(...a[1].map(p=>+p.id.slice(1))));
  let h=`<div class="pall ${plan?'':'on'}" onclick="setPlan('')"><span>${L('Tất cả task đang mở')}</span><span class=muted>${open}</span></div>`;
