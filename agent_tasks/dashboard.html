@@ -64,6 +64,8 @@ aside h2,.panel h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;
 #tip{position:fixed;pointer-events:none;background:#1d2433;color:#fff;font-size:12px;padding:6px 8px;border-radius:6px;display:none;z-index:20;max-width:260px;line-height:1.4}
 .empty{color:var(--mut);padding:24px 0;text-align:center}
 #logView{padding:14px 16px;display:none}
+.logsess{margin-bottom:14px}.logsess h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);margin:0 0 6px}
+#sessions{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:0 16px}
 .logbar{display:flex;gap:10px;align-items:center;margin-bottom:10px}
 .logbar input{flex:0 1 360px;padding:4px 8px;border:1px solid var(--line);border-radius:6px}
 .logt{background:#fff;border:1px solid var(--line);border-radius:8px}.logt tr:hover td{background:#f8f9fb}
@@ -117,11 +119,11 @@ aside .arail .n{writing-mode:horizontal-tb;background:#fde3e3;color:#a12d2d;bord
 .ahead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}.ahead h2{margin:0}
 .bhead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
 /* Sơ đồ phụ thuộc */
-#mapBox{display:none;overflow:auto;max-height:calc(100vh - 110px);background:#f6f7f9;border-radius:8px;cursor:grab}
+#mapBox{display:none;overflow:auto;height:calc(100vh - 110px);background:#f6f7f9;border-radius:8px;cursor:grab}
 #mapBox.panning,#ganttBox.panning{cursor:grabbing;user-select:none}
 /* Gantt: cột nhãn dính bên trái, trục thời gian dính trên cùng, mỗi task lá một dòng */
 #gTools{display:none;align-items:center;gap:14px;margin-bottom:8px}#gTools .mapleg{margin:0}#gTools .tabs button{min-width:30px}
-#ganttBox{display:none;overflow:auto;max-height:calc(100vh - 150px);background:#fff;border:1px solid var(--line);border-radius:8px;cursor:grab;position:relative}
+#ganttBox{display:none;overflow:auto;height:calc(100vh - 150px);background:#fff;border:1px solid var(--line);border-radius:8px;cursor:grab;position:relative}
 .gwrap{position:relative;width:max-content;min-width:100%}
 .grow{display:flex;height:30px;border-bottom:1px solid #f0f2f5}.grow:hover .gl,.grow:hover .gt{background:#f7f9fc}
 .gl{position:sticky;left:0;z-index:3;width:270px;flex:none;background:#fff;border-right:1px solid var(--line);padding:0 8px;display:flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden;cursor:pointer}
@@ -202,6 +204,7 @@ ul.al{list-style:none;padding:0;margin:0}.al>li{border:1px solid var(--line);bor
   </div>
 </section>
 <section id="logView">
+  <div class="logsess"><h2 data-i18n>Phiên agent (24h)</h2><div id="sessions"></div></div>
   <div class="logbar">
     <select id="logKind"><option value="key" data-i18n>Mốc quan trọng</option><option value="all" data-i18n>Tất cả</option><option value="prog" data-i18n>Tiến độ</option><option value="end" data-i18n>Kết thúc / chặn / lỗi</option><option value="note" data-i18n>Ghi chú / điều phối</option></select>
     <input id="logQ" data-i18n-ph placeholder="Lọc theo task, nội dung, người làm…">
@@ -224,7 +227,6 @@ ul.al{list-style:none;padding:0;margin:0}.al>li{border:1px solid var(--line);bor
    <div class="afull">
     <section><div class="ahead"><h2 data-i18n>Cần chú ý</h2><button class="scol" onclick="toggleAside()" title="Thu gọn">›</button></div><ul class="al" id="att"></ul></section>
     <section><h2 data-i18n>👤 Việc của Người</h2><ul class="att" id="humanTodo"></ul></section>
-    <section><h2 data-i18n>Phiên Claude (24h)</h2><div id="sessions"></div></section>
    </div>
   </aside>
 </main>
@@ -235,7 +237,7 @@ ul.al{list-style:none;padding:0;margin:0}.al>li{border:1px solid var(--line);bor
 const EN={'Tổng quan':'Overview','Bảng task':'Task board','Nhật ký':'Log','hiện task xong':'show done tasks',
  'Phân bổ trạng thái':'Status breakdown','Burn-up: xong so với tổng phạm vi':'Burn-up: done vs. total scope','Task xong mỗi ngày':'Tasks done per day',
  'Theo plan':'By plan','Theo project':'By project','Cần quyết':'Needs a decision','Đang chạy lâu nhất':'Longest running',
- 'Cần chú ý':'Needs attention','Phiên Claude (24h)':'Claude sessions (24h)','Số task lá luỹ kế theo ngày':'Cumulative leaf tasks per day',
+ 'Cần chú ý':'Needs attention','Phiên agent (24h)':'Agent sessions (24h)','Số task lá luỹ kế theo ngày':'Cumulative leaf tasks per day',
  'Bị chặn, lỗi, tạm dừng, im lặng quá lâu':'Blocked, failed, paused, silent too long','Số task lá theo trạng thái':'Leaf tasks by status',
  'Bảng số liệu':'Data table','Mốc quan trọng':'Key milestones','Tất cả':'All','Tiến độ':'Progress','Kết thúc / chặn / lỗi':'Finished / blocked / failed',
  'Ghi chú / điều phối':'Notes / coordination','Lọc theo task, nội dung, người làm…':'Filter by task, message, agent…',
@@ -322,10 +324,14 @@ let ATT_N=0;
 function asideBtn(){const n=$('#asideN');n.textContent=ATT_N||'';n.style.display=ATT_N?'':'none'}
 function toggleAside(){const off=$('#boardView').classList.toggle('noaside');localStorage.setItem('atAsideOff',off?'1':'');asideBtn();if(bview==='map')drawEdges()}
 if(localStorage.getItem('atAsideOff'))$('#boardView').classList.add('noaside');
+/* Sơ đồ / Gantt: khung cao tới sát đáy cửa sổ (ít task cũng không co lên) → thanh cuộn ngang luôn nằm ở đáy */
+function fitBox(){['#mapBox','#ganttBox'].forEach(q=>{const b=$(q);if(b.style.display!=='block')return;
+ const top=b.getBoundingClientRect().top+scrollY;b.style.height=Math.max(240,innerHeight-top-12)+'px'})}
+addEventListener('resize',fitBox);
 function setBView(v){if(!['cols','map','gantt'].includes(v))v='cols';bview=v;localStorage.setItem('atBView',v);mapSig='';gSig='';mapQ='';
  $('#board').style.display=v==='cols'?'':'none';$('#mapBox').style.display=v==='map'?'block':'none';
  $('#ganttBox').style.display=v==='gantt'?'block':'none';$('#gTools').style.display=v==='gantt'?'flex':'none';
- document.querySelectorAll('#viewSw button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));load()}
+ document.querySelectorAll('#viewSw button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));fitBox();load()}
 document.querySelectorAll('#viewSw button').forEach(b=>b.onclick=()=>setBView(b.dataset.v));
 const CLOSED_ST=['done','cancelled'];
 function buildMap(all,show){const by={},kids={};all.forEach(t=>{by[t.id]=t;if(t.parent_id)(kids[t.parent_id]=kids[t.parent_id]||[]).push(t.id)});
@@ -491,9 +497,9 @@ async function load(){const r=await fetch('/api/state?done='+($('#showDone').che
  if(d.now)NOW=d.now;
  if(bview==='map')renderMap(d.tasks,show,wf);else if(bview==='gantt')renderGantt(d.tasks,show,wf);else $('#board').innerHTML=COLS.map(([k,n])=>{const ts=leaves.filter(t=>colOf(t)===k);return `<div class=col><h3>${L(n)}<span>${ts.length}</span></h3>${ts.map(card).join('')}</div>`}).join('');
  $('#att').innerHTML=(R.attention.length?alHtml(R.attention):`<li class=muted style="border:0;padding:0">${L('Không có')}</li>`)+(R.next_parallel_batch.length?`<li class=nx><div class=h><span class="tag blue">${L('Agent giao tiếp được ngay')}</span></div>${esc(R.next_parallel_batch.join('; '))}</li>`:'');
- ATT_N=R.attention.length;asideBtn();
+ ATT_N=R.attention.length;asideBtn();fitBox();
  $('#humanTodo').innerHTML=(R.human_ready||[]).length?R.human_ready.map(a=>`<li>${esc(a)}</li>`).join(''):`<li class=muted>${L('Không có việc nào đang chờ Người')}</li>`;
- $('#sessions').innerHTML=d.sessions.map(s=>`<div class=ev><span class=k>${s.session}</span> ${esc(s.repo||'')} <span class=tag>${stName(s.status)}</span> ${s.tasks.join(' ')}<div class=ts>${s.last_seen}</div></div>`).join('')||`<span class=muted>${L('Chưa có')}</span>`;
+ $('#sessions').innerHTML=d.sessions.map(s=>`<div class=ev><span class="tag ${s.client==='codex'?'ok':'blue'}">${esc(s.client==='codex'?'Codex':s.client==='claude'?'Claude':s.client||'')}</span> <span class=k>${s.session}</span> ${esc(s.repo||'')} <span class=tag>${stName(s.status)}</span> ${s.tasks.join(' ')}<div class=ts>${s.last_seen}</div></div>`).join('')||`<span class=muted>${L('Chưa có')}</span>`;
 
  if(openTask&&!($('#nt')&&$('#nt').value))renderT(openTask)}
 /* ───────── Cột trái ───────── */

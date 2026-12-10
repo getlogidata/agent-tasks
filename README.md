@@ -52,7 +52,9 @@ Install https://github.com/getlogidata/agent-tasks for Codex
 ```
 
 On Codex you get the MCP server and the skill, **without hooks**: the dashboard doesn't start on its own (see
-[Opening the dashboard](#opening-the-dashboard)) and nothing blocks a turn from ending with a task left un-updated.
+[Opening the dashboard](#opening-the-dashboard)) and nothing blocks a turn from ending with a task left un-updated. Codex sessions still show up in the Log tab
+("Agent sessions (24h)", tagged Codex): the MCP server records them itself, and when Codex closes, tasks the session
+still holds go to `paused`.
 
 ### Opening the dashboard
 

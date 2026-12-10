@@ -1,9 +1,10 @@
-"""MCP server agent_tasks (stdio). Công cụ quản lý plan/task cho Claude Code."""
+"""MCP server agent_tasks (stdio). Công cụ quản lý plan/task cho Claude Code và Codex."""
 from __future__ import annotations
 
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -48,9 +49,48 @@ def _cur_project() -> str:
     return (g or Path(os.getcwd())).name
 
 
+# ── Phiên của client không có hook (Codex...) ──
+# Claude Code ghi phiên qua hook (session_id của Claude). Client khác không có hook nên chính MCP server ghi:
+# mỗi tiến trình stdio = một phiên `mcp-<pid>-<giờ bật>`, nhãn client lấy từ clientInfo lúc bắt tay MCP.
+_SID = f"mcp-{os.getpid()}-{int(time.time()) % 100000}"
+_CLIENT: str | None = None  # "claude" | "codex" | tên client khác; None = chưa biết
+
+
+def _client_kind(name: str) -> str:
+    n = (name or "").lower()
+    return "claude" if "claude" in n else "codex" if "codex" in n else (n or "unknown")
+
+
+def _detect_client() -> str | None:
+    global _CLIENT
+    if _CLIENT is None:
+        try:
+            info = mcp.get_context().session.client_params.clientInfo
+            _CLIENT = _client_kind(info.name)
+        except Exception:  # ngoài request / bản mcp khác: không ghi phiên, không làm hỏng tool
+            return None
+    return _CLIENT
+
+
+def _sid() -> str | None:
+    """session_id gắn vào task/sự kiện: chỉ cho client không có hook (Claude đã có hook gắn)."""
+    c = _detect_client()
+    return _SID if c and c != "claude" else None
+
+
+def _touch(con) -> None:
+    if _sid():
+        cwd = os.path.realpath(os.getcwd())
+        core.session_touch(con, _SID, cwd, _cur_project(), client=_CLIENT)
+
+
 def _run(fn, *a, **kw) -> Any:
     con = _con()
     try:
+        try:
+            _touch(con)
+        except Exception:
+            pass
         return fn(con, *a, **kw)
     except core.TaskError as e:
         return {"ok": False, "error": str(e)}
@@ -131,14 +171,14 @@ def task_next(plan_id: str | None = None, limit: int = 5, repo: str | None = Non
 @mcp.tool()
 def task_start(task_id: str, agent: str = "main", force: bool = False) -> dict:
     """Nhận task (nguyên tử): kiểm phụ thuộc, khoá owner. BẮT BUỘC gọi trước khi làm."""
-    return _run(core.start_task, task_id, agent, None, force)
+    return _run(core.start_task, task_id, agent, _sid(), force)
 
 
 @mcp.tool()
 def task_progress(task_id: str, message: str, percent: int | None = None, milestone: bool = False,
                   agent: str | None = None) -> dict:
     """Báo tiến độ ở mốc quan trọng. milestone=true cho mốc lớn (xong code, test pass, commit, deploy)."""
-    return _run(core.progress_task, task_id, message, percent, milestone, agent)
+    return _run(core.progress_task, task_id, message, percent, milestone, agent, _sid())
 
 
 @mcp.tool()
@@ -148,7 +188,7 @@ def task_finish(task_id: str, status: str, summary: str, outputs: list[str] | No
     lý do chặn, bước tiếp theo). outputs: file/commit/MR/link. Trả về các task vừa được mở khoá.
     Khi blocked/failed: NÊN có why (tại sao — 1 câu, người không đọc code vẫn hiểu) và action (cần làm gì /
     phương án cần chốt, ngắn gọn) → hiện ở mục Cần chú ý của dashboard; tự đóng khi task đổi trạng thái."""
-    return _run(core.finish_task, task_id, status, summary, outputs, agent, None, why, action)
+    return _run(core.finish_task, task_id, status, summary, outputs, agent, _sid(), why, action)
 
 
 @mcp.tool()
@@ -207,8 +247,26 @@ def upgrade_software() -> dict:
             if r.returncode == 0 else "Nâng cấp lỗi — xem output (thường do repo có sửa đổi chưa commit hoặc lệch nhánh)."}
 
 
+def _end_session() -> None:
+    """Client đóng stdio → tiến trình thoát: task phiên này còn giữ chuyển paused (như hook session-end của Claude)."""
+    if not (_CLIENT and _CLIENT != "claude"):
+        return
+    con = _con()
+    try:
+        if con.execute("SELECT 1 FROM sessions WHERE session_id=?", (_SID,)).fetchone():
+            core.session_end(con, _SID, "mcp", f"phiên {_CLIENT} kết thúc khi task còn in_progress (MCP server tự chuyển)")
+    finally:
+        con.close()
+
+
 def main():
-    mcp.run()
+    try:
+        mcp.run()
+    finally:
+        try:
+            _end_session()
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":

@@ -52,7 +52,8 @@ Cài đặt https://github.com/getlogidata/agent-tasks cho Codex
 ```
 
 Trên Codex có MCP server và skill, **chưa có hook**: dashboard không tự bật (xem [Mở dashboard](#mở-dashboard))
-và không có gì chặn kết thúc lượt khi task chưa được cập nhật.
+và không có gì chặn kết thúc lượt khi task chưa được cập nhật. Phiên Codex vẫn hiện ở tab Nhật ký ("Phiên agent (24h)",
+nhãn Codex): MCP server tự ghi phiên, và khi Codex đóng thì task phiên đó còn giữ chuyển `paused`.
 
 ### Mở dashboard
 

@@ -309,6 +309,11 @@ def connect(path: str | None = None) -> sqlite3.Connection:
                 con.execute(f"ALTER TABLE tasks ADD COLUMN {col} {ddl}")
             except sqlite3.OperationalError:  # phiên khác vừa thêm cùng lúc
                 pass
+    if "client" not in {r[1] for r in con.execute("PRAGMA table_info(sessions)")}:
+        try:  # claude (hook) | codex | tên client MCP khác (server tự ghi)
+            con.execute("ALTER TABLE sessions ADD COLUMN client TEXT")
+        except sqlite3.OperationalError:
+            pass
     return con
 
 
@@ -1128,14 +1133,22 @@ def resolve_alert(con, alert_id, resolution=None, actor=None) -> dict:
 
 # ───────────────────────── phiên (dùng bởi hook) ─────────────────────────
 
-def session_touch(con, session_id, cwd=None, repo=None, turn=False, status="active"):
+def session_touch(con, session_id, cwd=None, repo=None, turn=False, status="active", client=None):
     ts = now()
     with tx(con):
-        con.execute("INSERT INTO sessions(session_id,cwd,repo,started_at,last_seen,turn_started_at,status) "
-                    "VALUES(?,?,?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET last_seen=excluded.last_seen,"
+        con.execute("INSERT INTO sessions(session_id,cwd,repo,started_at,last_seen,turn_started_at,status,client) "
+                    "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET last_seen=excluded.last_seen,"
                     " cwd=COALESCE(excluded.cwd,cwd), repo=COALESCE(excluded.repo,repo), status=excluded.status,"
+                    " client=COALESCE(excluded.client,client),"
                     " turn_started_at=CASE WHEN ? THEN excluded.turn_started_at ELSE turn_started_at END",
-                    (session_id, cwd, repo, ts, ts, ts if turn else None, status, 1 if turn else 0))
+                    (session_id, cwd, repo, ts, ts, ts if turn else None, status, client, 1 if turn else 0))
+
+
+def session_end(con, session_id, actor, reason):
+    """Phiên kết thúc: task còn in_progress của phiên chuyển paused, phiên đánh dấu ended."""
+    for r in session_tasks(con, session_id):
+        finish_task(con, r["id"], "paused", reason, actor=actor, session_id=session_id)
+    session_touch(con, session_id, status="ended")
 
 
 def session_tasks(con, session_id, status=("in_progress",)) -> list[sqlite3.Row]:
@@ -1154,7 +1167,9 @@ def list_sessions(con, hours=24) -> list[dict]:
     out = []
     for s in con.execute("SELECT * FROM sessions WHERE last_seen>? ORDER BY last_seen DESC", (now() - hours * 3600,)):
         ts_ = [f"T{r['id']}" for r in session_tasks(con, s["session_id"])]
-        out.append(dict(session=s["session_id"][:8], repo=s["repo"], cwd=s["cwd"], status=s["status"],
+        sid = s["session_id"]
+        out.append(dict(session=("-".join(sid.split("-")[:2]) if sid.startswith("mcp-") else sid[:8]), repo=s["repo"], cwd=s["cwd"],
+                        status=s["status"], client=s["client"] or "claude",
                         last_seen=fmt_ts(s["last_seen"]), tasks=ts_))
     return out
 

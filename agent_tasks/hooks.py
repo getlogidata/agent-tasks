@@ -49,7 +49,7 @@ def main():
     con = core.connect()
 
     if event == "session-start":
-        core.session_touch(con, sid, data.get("cwd"), repo, turn=True)
+        core.session_touch(con, sid, data.get("cwd"), repo, turn=True, client="claude")
         try:
             core.ensure_dashboard(cfg)
         except Exception:
@@ -60,7 +60,7 @@ def main():
                                     "additionalContext": ctx + ("\n" + brief if brief else "")}})
 
     elif event == "prompt":
-        core.session_touch(con, sid, data.get("cwd"), repo, turn=True)
+        core.session_touch(con, sid, data.get("cwd"), repo, turn=True, client="claude")
         held = core.session_tasks(con, sid)
         if held:
             ids = ", ".join(f"T{r['id']}" for r in held)
@@ -72,7 +72,7 @@ def main():
         tool = data.get("tool_name", "")
         resp = data.get("tool_response")
         txt = json.dumps(resp, ensure_ascii=False) if not isinstance(resp, str) else resp
-        core.session_touch(con, sid, data.get("cwd"), repo)
+        core.session_touch(con, sid, data.get("cwd"), repo, client="claude")
         if tool.endswith("__task_start") and '"ok": false' not in txt and '"ok":false' not in txt:
             task_id = (data.get("tool_input") or {}).get("task_id")
             if task_id:
@@ -103,11 +103,7 @@ def main():
                      "task_start/plan_create rồi task_finish. Nếu chỉ là sửa lặt vặt: nói rõ một câu rồi dừng."})
 
     elif event == "session-end":
-        held = core.session_tasks(con, sid)
-        for r in held:
-            core.finish_task(con, r["id"], "paused", "phiên Claude kết thúc khi task còn in_progress (hook tự chuyển)",
-                             actor="hook", session_id=sid)
-        core.session_touch(con, sid, status="ended")
+        core.session_end(con, sid, "hook", "phiên Claude kết thúc khi task còn in_progress (hook tự chuyển)")
 
 
 if __name__ == "__main__":
