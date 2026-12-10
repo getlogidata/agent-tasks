@@ -263,8 +263,8 @@ const shut=JSON.parse(localStorage.getItem('atSideShut')||'{}');
 function toggleSide(){const c=$('#shell').classList.toggle('collapsed');localStorage.setItem('atSideCollapsed',c?'1':'')}
 function toggleGrp(g){shut[g]=!shut[g];localStorage.setItem('atSideShut',JSON.stringify(shut));renderSide()}
 const nAtt=p=>(p.counts.blocked||0)+(p.counts.failed||0),nRun=p=>p.counts.in_progress||0;
-function pBadge(p){const a=nAtt(p),r=nRun(p);return (a?`<span class="tag err">${a} ${L('chặn/lỗi')}</span>`:'')+(r?`<span class="tag run">${r} ${L('chạy')}</span>`:'')+
- (p.total&&!a&&!r&&p.pct_done===100?`<span class="tag ok">${L('xong')}</span>`:'')}
+function pBadge(p){const a=nAtt(p),r=nRun(p);return (a?`<span class="tag err" title="${a} ${esc(L('chặn/lỗi'))}">! ${a}</span>`:'')+(r?`<span class="tag run" title="${r} ${esc(L('chạy'))}">▶ ${r}</span>`:'')+
+ (p.total&&!a&&!r&&p.pct_done===100?`<span class="tag ok" title="${esc(L('xong'))}">✓</span>`:'')}
 function plRow(p){return `<div class="pl ${p.id===plan?'on':''} ${p.status!=='active'?'closed':''}" onclick="setPlan('${p.id}')" title="${esc(p.id+' '+p.title)} · ${p.counts.done||0}/${p.total} ${esc(L('xong'))}">
  <span class=pid>${p.id}</span><span class=nm>${esc(p.title)}</span><span>${pBadge(p)}</span><div class=bar><i style="width:${p.pct_done}%;background:var(--green)"></i></div></div>`}
 function renderSide(){const match=p=>!sq||(p.id+' '+p.title+' '+(p.repo||'')).toLowerCase().includes(sq);
@@ -317,8 +317,20 @@ async function post(u,b){const r=await fetch(u,{method:'POST',headers:{'Content-
 function act(id,st,ask){let reason=null;if(ask){const el=$('#nt');reason=el.value||null;if(st==='blocked'&&!reason){el.placeholder=L('Nhập lý do chặn vào đây rồi bấm lại');el.focus();return}}post(`/api/task/${id}/status`,{status:st,reason})}
 /* Cần chú ý: Cái gì? / Tại sao? / Cần làm gì? */
 const AK={custom:['Cần quyết','blue'],failed:['Lỗi','err'],blocked:['Bị chặn','warn'],stale:['Im lặng','err'],paused:['Tạm dừng','warn']};
+// Mục tự sinh: dựng lại chữ theo ngôn ngữ đang chọn (server gửi kèm vars); mục do agent viết giữ nguyên
+const AUTO_T={vi:{
+ stale:v=>[`${v.title} — đang chạy nhưng im lặng ${v.hours} giờ`,`Phiên giữ task (${v.owner||'?'}) có thể đã dừng; task bị khoá, không phiên nào khác nhận được.`,"Xem phiên đó còn chạy không. Đã dừng → bấm 'Trả về hàng chờ' để agent khác nhận."],
+ blocked:v=>[`${v.title} — bị chặn`,v.reason||'Agent không ghi lý do.',"Gỡ điều kiện chặn (trả lời / cấp quyền / chốt), rồi bấm 'Trả về hàng chờ'. Không cần nữa → 'Huỷ'."],
+ failed:v=>[`${v.title} — làm lỗi`,v.reason||'Agent không ghi lý do.',"Chốt 1 hướng: thử lại ('Trả về hàng chờ') · sửa plan/task · 'Huỷ'."],
+ paused:v=>[`${v.title} — tạm dừng giữa chừng`,v.reason||'Phiên trước dừng khi chưa xong.',"Không cần làm gì nếu muốn agent nhận lại (task_next sẽ giao). Không làm nữa → 'Huỷ'."]},
+ en:{
+ stale:v=>[`${v.title} — running but silent for ${v.hours} h`,`The session holding it (${v.owner||'?'}) may have stopped; the task is locked so no other session can take it.`,"Check whether that session is still running. If not → 'Back to queue' so another agent picks it up."],
+ blocked:v=>[`${v.title} — blocked`,v.reason||'The agent gave no reason.',"Clear what blocks it (answer / grant access / decide), then 'Back to queue'. Not needed any more → 'Cancel'."],
+ failed:v=>[`${v.title} — failed`,v.reason||'The agent gave no reason.',"Pick one: retry ('Back to queue') · change the plan/task · 'Cancel'."],
+ paused:v=>[`${v.title} — paused midway`,v.reason||'The previous session stopped before finishing.',"Nothing to do if an agent should pick it up again (task_next hands it out). Not doing it → 'Cancel'."]}};
 function alHtml(items,max){const it=max?items.slice(0,max):items;
- return it.map(a=>{const [n,c]=AK[a.kind]||[a.kind,''],auto=a.id.startsWith('auto:');
+ return it.map(a=>{if(a.vars&&AUTO_T[lang][a.kind])[a.what,a.why,a.action]=AUTO_T[lang][a.kind](a.vars);
+  else if(a.what_vars&&AUTO_T[lang][a.kind])a.what=AUTO_T[lang][a.kind](a.what_vars)[0];const [n,c]=AK[a.kind]||[a.kind,''],auto=a.id.startsWith('auto:');
   return `<li class="k-${a.kind}"><div class=h><span class="tag ${c}">${L(n)}</span>${a.task?`<a onclick="setTab('board');openT('${a.task}')">${a.task}</a>`:''}<span class="muted">${a.since||''}</span>
   <button class="alx sp" onclick="resolveAl('${esc(a.id)}')" title="${esc(L(auto?'Ẩn đến khi có diễn biến mới':'Đánh dấu đã xử lý / hết hiệu lực'))}">${auto?L('Ẩn'):'✓ '+L('Đã xử lý')}</button></div>
   <div class=r><b>${L('Cái gì?')}</b><span>${esc(a.what)}</span></div><div class=r><b>${L('Tại sao?')}</b><span>${esc(a.why)}</span></div><div class=r><b>${L('Cần làm gì?')}</b><span>${esc(a.action)}</span></div></li>`}).join('')}

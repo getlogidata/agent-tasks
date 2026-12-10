@@ -899,6 +899,8 @@ def attention_items(con, plan_id=None) -> list[dict]:
                     "plan": f"P{x['plan_id']}" if x["plan_id"] else None, "title": x["title"],
                     "what": x["what"], "why": x["why"], "action": x["action"],
                     "since": fmt_ts(x["created_at"]), "by": x["actor"]})
+        if x["kind"] in ("blocked", "failed", "paused") and x["title"]:  # dòng "cái gì" chuẩn → dashboard dịch được
+            out[-1]["what_vars"] = {"title": x["title"]}
     dismissed = {r[0] for r in con.execute("SELECT akey FROM alerts WHERE kind='dismiss'")}
     sq = "SELECT * FROM tasks WHERE status IN ('blocked','failed','paused','in_progress') AND id NOT IN " \
          "(SELECT DISTINCT parent_id FROM tasks WHERE parent_id IS NOT NULL)"
@@ -943,6 +945,8 @@ def attention_items(con, plan_id=None) -> list[dict]:
             continue
         out.append({"id": "auto:" + key, "kind": kind, "task": f"T{r['id']}", "plan": f"P{r['plan_id']}",
                     "title": r["title"], "what": what, "why": why, "action": action,
+                    "vars": {"title": r["title"], "owner": r["owner"], "hours": round(silent / 3600, 1),
+                             "reason": _short(r["blocked_reason"] if st == "blocked" else r["summary"]) or None},
                     "since": fmt_ts(r["last_event_at"] or r["updated_at"]), "by": "auto"})
     order = {"custom": 0, "failed": 1, "blocked": 2, "stale": 3, "paused": 4}
     return sorted(out, key=lambda x: order.get(x["kind"], 9))
