@@ -118,7 +118,25 @@ aside .arail .n{writing-mode:horizontal-tb;background:#fde3e3;color:#a12d2d;bord
 .bhead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
 /* Sơ đồ phụ thuộc */
 #mapBox{display:none;overflow:auto;max-height:calc(100vh - 110px);background:#f6f7f9;border-radius:8px;cursor:grab}
-#mapBox.panning{cursor:grabbing;user-select:none}
+#mapBox.panning,#ganttBox.panning{cursor:grabbing;user-select:none}
+/* Gantt: cột nhãn dính bên trái, trục thời gian dính trên cùng, mỗi task lá một dòng */
+#gTools{display:none;align-items:center;gap:14px;margin-bottom:8px}#gTools .mapleg{margin:0}#gTools .tabs button{min-width:30px}
+#ganttBox{display:none;overflow:auto;max-height:calc(100vh - 150px);background:#fff;border:1px solid var(--line);border-radius:8px;cursor:grab;position:relative}
+.gwrap{position:relative;width:max-content;min-width:100%}
+.grow{display:flex;height:30px;border-bottom:1px solid #f0f2f5}.grow:hover .gl,.grow:hover .gt{background:#f7f9fc}
+.gl{position:sticky;left:0;z-index:3;width:270px;flex:none;background:#fff;border-right:1px solid var(--line);padding:0 8px;display:flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden;cursor:pointer}
+.gl .gid{color:var(--mut);font-size:11px;flex:none}.gl .gtt{overflow:hidden;text-overflow:ellipsis}.gl .who{flex:none}
+.gt{position:relative;flex:none;overflow:hidden}
+.ghd{position:sticky;top:0;z-index:4;height:34px;background:#fff;border-bottom:1px solid var(--line)}.ghd .gl{z-index:5;font-weight:650;color:var(--mut);font-size:11.5px;cursor:default}
+.ghd .gt span{position:absolute;bottom:5px;font-size:11px;color:var(--mut);white-space:nowrap;transform:translateX(3px)}.ghd .gt span.day{color:var(--ink);font-weight:600}
+.gplan{height:28px;background:#eef0f4}.gplan .gl{background:#eef0f4;font-weight:650;cursor:default}.gplan .gt{background:#eef0f4}
+.ggrid{position:absolute;top:0;bottom:0;pointer-events:none;z-index:1}.ggrid i{position:absolute;top:0;bottom:0;border-left:1px solid #eef0f4}.ggrid i.day{border-left-color:#dfe3ea}
+.ggrid b{position:absolute;top:0;bottom:0;border-left:2px solid var(--red);opacity:.7}.ghd .gt span.gnow{bottom:auto;top:2px;transform:translateX(-50%);background:var(--red);color:#fff;font-size:10px;padding:0 5px;border-radius:3px;font-weight:600;z-index:1}
+.gbar{position:absolute;top:7px;height:16px;border-radius:4px;z-index:2;cursor:pointer;min-width:3px}.gbar.ghost{background:transparent!important;border:1.5px dashed #b6bdcb;top:8px;height:14px}
+.gbar i{position:absolute;left:0;top:0;bottom:0;background:#0002;border-radius:4px 0 0 4px}
+.glab{position:absolute;top:7px;font-size:11px;color:var(--mut);white-space:nowrap;z-index:2;line-height:16px;pointer-events:none}
+.gdue{position:absolute;top:9px;width:11px;height:11px;transform:translateX(-5.5px) rotate(45deg);background:#8a93a6;z-index:2;border-radius:2px}.gdue.soon{background:#fbb315}.gdue.overdue{background:var(--red)}
+.gnomatch{opacity:.3}
 .chain{background:#eef0f4;border-radius:10px;padding:10px 12px 12px;margin:0 0 12px;width:max-content;min-width:100%}
 .chain .ch{font-weight:650;margin-bottom:8px;display:flex;gap:10px;align-items:baseline;position:sticky;left:12px;width:max-content}
 .chain .ch span{color:var(--mut);font-weight:400;font-size:12px}
@@ -195,9 +213,11 @@ ul.al{list-style:none;padding:0;margin:0}.al>li{border:1px solid var(--line);bor
 <main id="boardView">
   <div>
     <div class="bhead"><div class="phead" id="phead"></div>
-      <div class="tabs" id="viewSw"><button data-v="cols" data-i18n>Cột</button><button data-v="map" data-i18n>Sơ đồ</button></div></div>
+      <div class="tabs" id="viewSw"><button data-v="cols" data-i18n>Cột</button><button data-v="map" data-i18n>Sơ đồ</button><button data-v="gantt" data-i18n>Gantt</button></div></div>
     <div class="board" id="board"></div>
     <div id="mapBox"></div>
+    <div id="gTools"><div class="tabs"><button onclick="gZoom(1/1.6)" data-i18n title="Thu nhỏ">−</button><button onclick="gZoom(0)" data-i18n>Vừa khung</button><button onclick="gZoom(1.6)" data-i18n title="Phóng to">+</button></div><div class="mapleg legend" id="gLeg"></div></div>
+    <div id="ganttBox"></div>
   </div>
   <aside>
    <div class="arail"><button class="scol" onclick="toggleAside()" title="Hiện cột Cần chú ý">‹</button><span class="n" id="asideN"></span><span class="cur" onclick="toggleAside()" data-i18n>Cần chú ý</span></div>
@@ -255,6 +275,7 @@ const EN={'Tổng quan':'Overview','Bảng task':'Task board','Nhật ký':'Log'
  'Cái gì?':'What?','Tại sao?':'Why?','Cần làm gì?':'To do?','Đã xử lý':'Resolved','Ẩn':'Hide',
  'Đánh dấu đã xử lý / hết hiệu lực':'Mark resolved / no longer relevant','Ẩn đến khi có diễn biến mới':'Hide until something changes',
  'Cần quyết':'Needs a decision','Im lặng':'Silent','Agent giao tiếp được ngay':'Agents can take next',
+ 'Gantt':'Gantt','Vừa khung':'Fit','Thu nhỏ':'Zoom out','Phóng to':'Zoom in','chưa bắt đầu':'not started','Bây giờ':'Now','Kết thúc':'Finished',
  'Chưa có tài liệu liên quan':'No related documents','Mở trong VS Code':'Open in VS Code','Đã sẵn sàng':'Ready'};
 let lang=localStorage.getItem('atLang')||((navigator.language||'').toLowerCase().startsWith('vi')?'vi':'en');
 const L=s=>lang==='en'?(EN[s]??s):s;
@@ -300,8 +321,9 @@ let ATT_N=0;
 function asideBtn(){const n=$('#asideN');n.textContent=ATT_N||'';n.style.display=ATT_N?'':'none'}
 function toggleAside(){const off=$('#boardView').classList.toggle('noaside');localStorage.setItem('atAsideOff',off?'1':'');asideBtn();if(bview==='map')drawEdges()}
 if(localStorage.getItem('atAsideOff'))$('#boardView').classList.add('noaside');
-function setBView(v){bview=v;localStorage.setItem('atBView',v);mapSig='';
- $('#board').style.display=v==='map'?'none':'';$('#mapBox').style.display=v==='map'?'block':'none';
+function setBView(v){if(!['cols','map','gantt'].includes(v))v='cols';bview=v;localStorage.setItem('atBView',v);mapSig='';gSig='';mapQ='';
+ $('#board').style.display=v==='cols'?'':'none';$('#mapBox').style.display=v==='map'?'block':'none';
+ $('#ganttBox').style.display=v==='gantt'?'block':'none';$('#gTools').style.display=v==='gantt'?'flex':'none';
  document.querySelectorAll('#viewSw button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));load()}
 document.querySelectorAll('#viewSw button').forEach(b=>b.onclick=()=>setBView(b.dataset.v));
 const CLOSED_ST=['done','cancelled'];
@@ -355,8 +377,19 @@ function renderMap(all,show,wf){const M=buildMap(all,show);MAP=M;
   if(solo.length)h+=`<div class=chain><div class=ch>${L('Việc độc lập')}<span>${solo.length} task · ${L('không phụ thuộc ai, không ai chờ — làm lúc nào cũng được')}</span></div><div class=chips>${solo.map(i=>{const t=M.by[i];return mnode(t,!match(t),CLOSED_ST.includes(t.status)?0:M.lv[i])}).join('')}</div></div>`});
  mapCur=null;$('#mapBox').innerHTML=h;
  document.querySelectorAll('#mapBox .mnode').forEach(n=>{n.onmouseenter=()=>mapHL(mapCur=n.dataset.id);n.onmouseleave=()=>mapHL((mapCur=null)||mapSel)});
- if(mapSel&&!M.by[mapSel])mapSel=null;mapHL(mapSel)}
+ if(mapSel&&!M.by[mapSel])mapSel=null;mapHL(mapSel);mapSearchFocus(M,match)}
 function drawEdges(){}
+/* Tìm task ở view Sơ đồ: tự focus task khớp nhất (trùng mã > mã bắt đầu bằng chuỗi gõ > khớp đầu tiên) — sáng chuỗi + cuộn ra giữa;
+   Enter = mở chi tiết task đó; xoá ô tìm = bỏ focus do tìm kiếm đặt */
+let mapQ='',mapQSel=null;
+function mapSearchFocus(M,match){if(tq===mapQ)return;mapQ=tq;
+ if(!tq){if(mapQSel&&mapSel===mapQSel){mapSel=null;mapHL(null)}mapQSel=null;return}
+ const ids=[...document.querySelectorAll('#mapBox .mnode:not(.nomatch)')].map(n=>n.dataset.id);if(!ids.length)return;
+ const q=tq.toUpperCase(),id=ids.find(i=>i===q)||ids.find(i=>i.startsWith(q))||ids[0];
+ mapSel=mapQSel=id;mapHL(id);mapScrollTo(id,'smooth')}
+function mapScrollTo(id,behavior){const n=document.querySelector(`#mapBox .mnode[data-id="${id}"]`),box=$('#mapBox');if(!n)return;
+ const r=n.getBoundingClientRect(),b=box.getBoundingClientRect(),pw=$('#panel').classList.contains('open')&&innerWidth>900?480:0,vis=Math.min(b.right,innerWidth-pw)-b.left;
+ box.scrollBy({left:r.left+r.width/2-(b.left+vis/2),top:r.top+r.height/2-(b.top+b.height/2),behavior})}
 // bấm task: giữ focus (sáng chuỗi, mờ phần còn lại), cuộn task ra giữa khung, mở khung chi tiết; bấm lại / bấm chỗ trống = bỏ
 let mapSel=null;
 function mapClick(e,id){e.stopPropagation();mapSel=mapSel===id&&$('#panel').classList.contains('open')?null:id;mapHL(mapSel);
@@ -365,8 +398,8 @@ function mapClick(e,id){e.stopPropagation();mapSel=mapSel===id&&$('#panel').clas
   box.scrollBy({left:r.left+r.width/2-(b.left+vis/2),top:r.top+r.height/2-(b.top+b.height/2),behavior:'smooth'})}}
 $('#mapBox').addEventListener('click',e=>{if(!e.target.closest('.mnode')&&mapSel){mapSel=null;mapHL(null)}});
 // Kéo khoảng trống để di chuyển khung nhìn (pan); kéo thật (>4px) thì nuốt cú click sau đó để không bỏ chọn / đóng panel
-(()=>{const box=$('#mapBox');let st=null,moved=false;
- box.addEventListener('pointerdown',e=>{if(e.button!==0||e.target.closest('.mnode,a,button,input'))return;
+function enablePan(box,skip){let st=null,moved=false;
+ box.addEventListener('pointerdown',e=>{if(e.button!==0||e.target.closest(skip))return;
   const r=box.getBoundingClientRect();if(e.clientX-r.left>=box.clientWidth||e.clientY-r.top>=box.clientHeight)return; // bấm vào thanh cuộn
   st={x:e.clientX,y:e.clientY,l:box.scrollLeft,t:box.scrollTop,id:e.pointerId};moved=false});
  box.addEventListener('pointermove',e=>{if(!st||e.pointerId!==st.id)return;const dx=e.clientX-st.x,dy=e.clientY-st.y;
@@ -374,7 +407,61 @@ $('#mapBox').addEventListener('click',e=>{if(!e.target.closest('.mnode')&&mapSel
   box.scrollLeft=st.l-dx;box.scrollTop=st.t-dy;e.preventDefault()});
  const end=e=>{if(!st||e.pointerId!==st.id)return;st=null;box.classList.remove('panning');setTimeout(()=>moved=false)};
  box.addEventListener('pointerup',end);box.addEventListener('pointercancel',end);
- window.addEventListener('click',e=>{if(moved){moved=false;e.stopPropagation();e.preventDefault()}},true)})();
+ window.addEventListener('click',e=>{if(moved){moved=false;e.stopPropagation();e.preventDefault()}},true)}
+enablePan($('#mapBox'),'.mnode,a,button,input');
+/* ───────── Gantt: trục thời gian thật — thanh = bắt đầu → kết thúc (đang chạy: → bây giờ), ◆ = hạn chót,
+   khung nét đứt = chưa bắt đầu (kéo tới hạn nếu có); thu phóng −/+/Vừa khung, kéo để pan ───────── */
+let gSig='',gPxH=null,gFitPx=null,NOW=Date.now()/1000;
+const G_COL={done:'#0aac23',in_progress:'#257de0',blocked:'#fbb315',failed:'#dc3c3d',paused:'#f18a59',cancelled:'#c4cad6'};
+const dueTs=d=>{if(!d)return null;const [a,b]=d.split(' '),[y,m,dd]=a.split('-').map(Number),[hh,mm]=(b||'23:59').split(':').map(Number);return new Date(y,m-1,dd,hh,mm).getTime()/1000};
+const fmtDur=s=>{const h=s/3600;return h<1?Math.max(1,Math.round(h*60))+' '+L('phút'):h<24?(+h.toFixed(h<10?1:0))+' '+L('giờ'):(+(h/24).toFixed(1))+' '+L('ngày')};
+const p2=n=>String(n).padStart(2,'0'),fmtT=s=>{const d=new Date(s*1000);return `${p2(d.getDate())}/${p2(d.getMonth()+1)} ${p2(d.getHours())}:${p2(d.getMinutes())}`};
+function gSpan(t){const x=t.ts||{},st=t.status;
+ if(st==='todo'||(st==='paused'&&!x.s))return null; // chưa bắt đầu
+ const s=x.s||x.c,e=['done','failed','cancelled'].includes(st)?(x.f||x.u):st==='in_progress'?NOW:(x.u||NOW);return [s,Math.max(e,s)]}
+function gZoom(k){const box=$('#ganttBox'),W=box.clientWidth-270,cx=(box.scrollLeft+W/2)/(gPxH||gFitPx);
+ gPxH=k?Math.min(400,Math.max(.05,(gPxH||gFitPx)*k)):null;gSig='';load().then(()=>{if(k)box.scrollLeft=cx*(gPxH||gFitPx)-W/2})}
+function renderGantt(all,show,wf){
+ const M=buildMap(all,show),match=t=>(!wf||(t.assignee||'agent')===wf)&&tqMatch(t);
+ const rows=M.nodes.filter(match),box=$('#ganttBox');
+ $('#gLeg').innerHTML=legend([['done','Xong',G_COL.done],['in_progress','Đang chạy',G_COL.in_progress],['blocked','Bị chặn',G_COL.blocked],['failed','Lỗi',G_COL.failed],['paused','Tạm dừng',G_COL.paused]])+
+  `<span><i style="background:transparent;border:1.5px dashed #b6bdcb"></i>${L('chưa bắt đầu')}</span><span><i style="background:#8a93a6;transform:rotate(45deg);border-radius:2px"></i>${L('Hạn')}</span>`;
+ document.querySelectorAll('#gTools .tabs button').forEach((b,i)=>b.title=L(['Thu nhỏ','Vừa khung','Phóng to'][i]));
+ const sig=JSON.stringify([lang,plan,wf,tq,gPxH,Math.floor(NOW/60),box.clientWidth,rows.map(t=>[t.id,t.status,t.progress,t.title,t.due,t.owner,t.assignee,t.ts])]);
+ if(sig===gSig)return;const first=!gSig;gSig=sig;
+ if(!rows.length){box.innerHTML=`<div class=empty>${L('Chưa có task')}</div>`;return}
+ // khoảng thời gian cần vẽ
+ let lo=Infinity,hi=NOW;rows.forEach(t=>{const sp=gSpan(t),d=dueTs(t.due);if(sp){lo=Math.min(lo,sp[0]);hi=Math.max(hi,sp[1])}else lo=Math.min(lo,(t.ts||{}).c||NOW);if(d){lo=Math.min(lo,d);hi=Math.max(hi,d)}});
+ if(!isFinite(lo))lo=NOW-3600;let rng=Math.max(hi-lo,3*3600);lo-=rng*.03;hi+=rng*.04;rng=hi-lo;
+ const avail=Math.max(300,box.clientWidth-274);gFitPx=(avail-120)/(rng/3600);const pxh=gPxH||gFitPx,W=Math.max(avail,Math.floor(rng/3600*pxh)+120),X=s=>(s-lo)/3600*pxh;hi=lo+W/pxh*3600; // chừa 120px bên phải cho nhãn
+ // vạch chia: chọn bước để 2 vạch cách nhau ≥ 70px, neo theo nửa đêm giờ máy
+ const step=[1,2,3,6,12,24,48,168,336,720].find(h=>h*pxh>=70)||1440;
+ const d0=new Date(lo*1000);d0.setHours(0,0,0,0);let ticks='',grid='',prevDay='';
+ for(let s=d0.getTime()/1000;s<=hi;s+=step*3600){if(s<lo)continue;const d=new Date(s*1000),day=`${p2(d.getDate())}/${p2(d.getMonth()+1)}`,isDay=!d.getHours();
+  const lab=step>=24?day:(day!==prevDay?day+' ':'')+p2(d.getHours())+':00';prevDay=day;
+  if(Math.abs(X(s)-X(NOW))>40)ticks+=`<span class="${isDay?'day':''}" style="left:${X(s)}px">${lab}</span>`;/* nhường chỗ cho nhãn Bây giờ */grid+=`<i class="${isDay?'day':''}" style="left:${X(s)}px"></i>`}
+ grid+=`<b style="left:${X(NOW)}px"></b>`;ticks+=`<span class=gnow style="left:${X(NOW)}px">${L('Bây giờ')}</span>`;
+ const lanes={};rows.forEach(t=>(lanes[t.plan_id]=lanes[t.plan_id]||[]).push(t));
+ let h=`<div class=gwrap><div class="ggrid" style="left:270px;width:${W}px">${grid}</div><div class="grow ghd"><div class=gl>${L('Task')}</div><div class=gt style="width:${W}px">${ticks}</div></div>`;
+ Object.entries(lanes).sort((a,b)=>+b[0].slice(1)-+a[0].slice(1)).forEach(([pid,ts])=>{const P=PLANS.find(p=>p.id===pid);
+  if(!plan)h+=`<div class="grow gplan"><div class=gl>${pid} ${esc(P?P.title:'')}</div><div class=gt style="width:${W}px"></div></div>`;
+  // thứ tự: đã bắt đầu theo giờ bắt đầu, chưa bắt đầu theo đợt rồi theo mã
+  const k=t=>{const sp=gSpan(t);return sp?[0,sp[0]]:[1,M.lv[t.id]*1e6+ +t.id.slice(1)]};
+  ts.sort((a,b)=>{const x=k(a),y=k(b);return x[0]-y[0]||x[1]-y[1]}).forEach(t=>{TK[t.id]=t;
+   const sp=gSpan(t),d=dueTs(t.due),c=G_COL[t.status]||'#84b9f3';let bar='',lab='',tip=[`${t.id} · ${t.title}`,`${stName(t.status==='todo'&&t.ready?'ready':t.status==='todo'?'waiting':t.status)}`];
+   if(sp){const [s,e]=sp,x=X(s),w=Math.max(3,X(e)-x);
+    bar=`<div class=gbar style="left:${x}px;width:${w}px;background:${c}">${t.status==='in_progress'?`<i style="width:${t.progress||0}%"></i>`:''}</div>`;
+    lab=(t.status==='in_progress'?(t.progress||0)+'% · ':'')+fmtDur(e-s)+(t.status==='blocked'&&t.blocked_reason?' · '+t.blocked_reason:'');
+    tip.push(`${L('Bắt đầu')}: ${fmtT(s)}`,t.status==='in_progress'?`${L('Đã chạy')}: ${fmtDur(e-s)} · ${t.progress||0}%`:`${L('Kết thúc')}: ${fmtT(e)} (${fmtDur(e-s)})`);
+    lab=`<span class=glab style="left:${x+w+6}px">${esc(lab)}</span>`}
+   else{const x=X(NOW),w=d&&d>NOW?X(d)-x:0;
+    if(w>4)bar=`<div class="gbar ghost" style="left:${x}px;width:${w}px"></div>`;
+    lab=`<span class=glab style="left:${x+Math.max(w,0)+(d?10:4)}px">${esc(L('chưa bắt đầu')+((t.waiting_on||[]).length?' · '+L('chờ')+' '+t.waiting_on.join(', '):''))}</span>`}
+   if(d)tip.push(`${L('Hạn')}: ${t.due}`);
+   h+=`<div class=grow onclick="openT('${t.id}')" title="${esc(tip.join('\n'))}"><div class=gl><span class=gid>${t.id}</span>${who(t)}<span class=gtt>${hl(t.title)}</span></div><div class=gt style="width:${W}px">${bar}${d?`<i class="gdue ${t.due_state||''}" style="left:${X(d)}px"></i>`:''}${lab}</div></div>`})});
+ const sl=box.scrollLeft,stp=box.scrollTop;box.innerHTML=h+'</div>';
+ if(first)box.scrollLeft=Math.max(0,X(NOW)-(box.clientWidth-270)*.75);else{box.scrollLeft=sl;box.scrollTop=stp}}
+enablePan($('#ganttBox'),'a,button,input');
 function mapHL(id){const box=$('#mapBox');box.querySelectorAll('.mnode.sel').forEach(x=>x.classList.remove('sel'));
  if(mapSel){const s=box.querySelector(`.mnode[data-id="${mapSel}"]`);if(s)s.classList.add('sel')}
  if(!id||!MAP){box.classList.remove('maphl');box.querySelectorAll('.on,.me').forEach(x=>x.classList.remove('on','me'));
@@ -397,7 +484,8 @@ async function load(){const r=await fetch('/api/state?done='+($('#showDone').che
  $('#phead').innerHTML=cp?`<b>${cp.id} ${esc(cp.title)}</b><span class=muted>${esc(cp.repo||'')} · ${cp.counts.done||0}/${cp.total} ${L('xong')}${cp.status!=='active'?' · '+L('đã đóng'):''}</span>`:`<b>${L('Tất cả task đang mở')}</b>`;
  const R=d.report,c=R.counts;$('#kpis').innerHTML=`<span><b>${R.total}</b> ${L('task')}</span><span><b>${c.in_progress||0}</b> ${L('chạy')}</span><span><b>${(c.blocked||0)+(c.failed||0)}</b> ${L('chặn/lỗi')}</span><span><b>${R.pct_done}%</b> ${L('xong')}</span>`;
  const show=$('#showDone').checked||!!tq,wf=$('#who').value,leaves=d.tasks.filter(t=>!t.has_children&&(show||!['done','cancelled'].includes(t.status))&&(!wf||(t.assignee||'agent')===wf)&&tqMatch(t));
- if(bview==='map')renderMap(d.tasks,show,wf);else $('#board').innerHTML=COLS.map(([k,n])=>{const ts=leaves.filter(t=>colOf(t)===k);return `<div class=col><h3>${L(n)}<span>${ts.length}</span></h3>${ts.map(card).join('')}</div>`}).join('');
+ if(d.now)NOW=d.now;
+ if(bview==='map')renderMap(d.tasks,show,wf);else if(bview==='gantt')renderGantt(d.tasks,show,wf);else $('#board').innerHTML=COLS.map(([k,n])=>{const ts=leaves.filter(t=>colOf(t)===k);return `<div class=col><h3>${L(n)}<span>${ts.length}</span></h3>${ts.map(card).join('')}</div>`}).join('');
  $('#att').innerHTML=(R.attention.length?alHtml(R.attention):`<li class=muted style="border:0;padding:0">${L('Không có')}</li>`)+(R.next_parallel_batch.length?`<li class=nx><div class=h><span class="tag blue">${L('Agent giao tiếp được ngay')}</span></div>${esc(R.next_parallel_batch.join('; '))}</li>`:'');
  ATT_N=R.attention.length;asideBtn();
  $('#humanTodo').innerHTML=(R.human_ready||[]).length?R.human_ready.map(a=>`<li>${esc(a)}</li>`).join(''):`<li class=muted>${L('Không có việc nào đang chờ Người')}</li>`;
@@ -607,7 +695,8 @@ async function loadOverview(){const d=await (await fetch('/api/overview'+(plan?'
 async function refresh(){await load();if(tab==='ov')await loadOverview();else if(tab==='log')await loadLog()}
 $('#showDone').onchange=load;
 $('#tq').oninput=e=>{tq=e.target.value.trim().toLowerCase();$('#tqBox').classList.toggle('has',!!tq);load()};
-$('#tq').onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();clearTq();e.target.blur()}};
+$('#tq').onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();clearTq();e.target.blur()}
+ else if(e.key==='Enter'&&bview==='map'&&mapQSel){$('#mapBox').classList.add('withpanel');openT(mapQSel);setTimeout(()=>mapScrollTo(mapQSel,'smooth'),50)}};
 document.addEventListener('keydown',e=>{if(e.key==='/'&&!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)){e.preventDefault();if(tab!=='board')setTab('board');$('#tq').focus()}});$('#who').onchange=load;applyLang();setBView(bview);setTab(tab);setInterval(refresh,5000);
 </script>
 </body>

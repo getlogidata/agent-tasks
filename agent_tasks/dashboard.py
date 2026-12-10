@@ -23,9 +23,17 @@ def state(plan: str | None, show_done: bool = False) -> dict:
             con, status=list(core.OPEN) + (list(core.CLOSED) if show_done else []), active_only=True)
         rep = core.report(con, plan)
         nxt = {t["id"] for t in core.ready_tasks(con, plan, limit=50, include_human=True)["parallel_batch"]}
+        # mốc thời gian thô (epoch giây) cho view Gantt: c=tạo, s=bắt đầu, f=kết thúc, u=diễn biến cuối
+        ids = [int(t["id"][1:]) for t in tasks]
+        raw = {r["id"]: r for r in con.execute(
+            f"SELECT id,created_at,started_at,finished_at,COALESCE(last_event_at,updated_at) u FROM tasks "
+            f"WHERE id IN ({','.join('?' * len(ids))})", ids)} if ids else {}
         for t in tasks:
             t["ready"] = t["id"] in nxt
-        return {"plans": plans, "tasks": tasks, "report": rep,
+            r = raw.get(int(t["id"][1:]))
+            if r:
+                t["ts"] = {"c": r["created_at"], "s": r["started_at"], "f": r["finished_at"], "u": r["u"]}
+        return {"plans": plans, "tasks": tasks, "report": rep, "now": core.now(),
                 "events": core.recent_events(con, 60, plan), "sessions": core.list_sessions(con)}
     finally:
         con.close()

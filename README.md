@@ -15,12 +15,14 @@ install (clone the repo, download dependencies).
 
 ![Map view: dependency chains laid out by wave, hovering a task lights up its chain](docs/images/map-en.png)
 
+![Gantt view: each task on a real timeline, Now line, due dates, tasks not started yet as dashed boxes](docs/images/gantt-en.png)
+
 | Component | File |
 |---|---|
 | Core + SQLite (WAL) | `agent_tasks/core.py` |
 | MCP over stdio (18 tools) | `agent_tasks/server.py` |
 | Hooks that enforce the workflow | `agent_tasks/hooks.py` |
-| Dashboard: collapsible plan sidebar grouped by project (search, quick filters) + Overview tab (KPIs, status breakdown, burn-up, tasks done per day, by plan/project, needs a decision as What? / Why? / To do?, longest running) + Task board tab with a Columns / Map switch (the map splits a plan into independent chains of dependent tasks, each laid out left → right by wave, plus a box of independent tasks; hover or click a task to light up its chain, click also centers it and opens the details) and a hideable side panel (each task marked 👤 Human / 🤖 AI Agent, due dates colored by urgency with overdue alerts, filter by assignee, search, Related documents that open in VS Code) + Log tab, English / Vietnamese (EN · VI switch, defaults to the browser language) | `agent_tasks/dashboard.py` + `dashboard.html` |
+| Dashboard: collapsible plan sidebar grouped by project (search, quick filters) + Overview tab (KPIs, status breakdown, burn-up, tasks done per day, by plan/project, needs a decision as What? / Why? / To do?, longest running) + Task board tab with a Columns / Map / Gantt switch (the Gantt view puts every task on a real timeline: bar from start to finish or to now, a Now line, ◆ due dates, dashed boxes for tasks not started yet, zoom −/+/Fit, drag to pan; the map splits a plan into independent chains of dependent tasks, each laid out left → right by wave, plus a box of independent tasks; hover or click a task to light up its chain, click also centers it and opens the details; typing in the search box focuses the best match, Enter opens it) and a hideable side panel (each task marked 👤 Human / 🤖 AI Agent, due dates colored by urgency with overdue alerts, filter by assignee, search, Related documents that open in VS Code) + Log tab, English / Vietnamese (EN · VI switch, defaults to the browser language) | `agent_tasks/dashboard.py` + `dashboard.html` |
 | Workflow skill | `skill/agent-tasks/SKILL.md` |
 | Install + project management | `install.py` |
 
