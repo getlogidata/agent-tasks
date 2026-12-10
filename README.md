@@ -36,13 +36,15 @@ Data lives per user, separate from the code (the code can sit anywhere):
 ## How to use
 
 After installing, just talk to your agent; the skill turns these requests into tool calls.
+To make sure the agent follows the workflow, start the request with the skill: `/agent-tasks <request>`.
 
 | You want to | Say to Claude Code / Codex |
 |---|---|
+| Enable a project | `Add project /path/to/project-repo/ to agent-tasks` or `Add @project-repo/ to agent-tasks` |
 | Turn a plan into tasks | `Break docs/plan/feature-x.md into tasks with agent-tasks` (or describe the work) |
 | Start the next piece of work | `Do the next task` · `Do T12` |
 | Run tasks in parallel | `Run the ready tasks in parallel with subagents` |
-| See progress | `Open the dashboard` · `Report progress on P3` |
+| See dashboard | `Open the dashboard` · `Report progress on P3` |
 | Pick up later | In a new session: `Continue P3` |
 | Change many tasks at once | `Move the due date of all P3 tasks to Friday` |
 

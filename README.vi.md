@@ -36,13 +36,15 @@ Dữ liệu theo user, tách khỏi code (code đặt đâu cũng được):
 ## Cách dùng
 
 Cài xong thì cứ nói chuyện với agent; skill tự đổi các yêu cầu này thành lệnh gọi tool.
+Muốn chắc agent theo đúng quy trình thì gọi skill ở đầu câu: `/agent-tasks <yêu cầu>`.
 
 | Muốn làm | Nói với Claude Code / Codex |
 |---|---|
+| Bật cho một project | `Thêm project /path/to/project-repo/ vào agent-tasks` hoặc `Thêm @project-repo/ vào agent-tasks` |
 | Biến plan thành task | `Chia task từ docs/plan/feature-x.md bằng agent-tasks` (hoặc mô tả việc cần làm) |
 | Làm việc tiếp theo | `Làm task tiếp theo` · `Làm T12` |
 | Chạy song song | `Chạy song song các task sẵn sàng bằng subagent` |
-| Xem tiến độ | `Mở dashboard` · `Báo cáo tiến độ P3` |
+| Xem dashboard | `Mở dashboard` · `Báo cáo tiến độ P3` |
 | Làm tiếp hôm sau | Ở phiên mới: `Tiếp tục P3` |
 | Sửa nhiều task một lúc | `Dời hạn mọi task của P3 sang thứ Sáu` |
 
