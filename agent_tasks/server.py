@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +25,13 @@ QUY TẮC BẮT BUỘC khi làm việc thuộc một plan/task:
 4. Kết thúc: LUÔN gọi task_finish (done | failed | blocked | paused) với summary = kết quả + bằng chứng + bước tiếp.
    Không bao giờ dừng khi task của mình còn in_progress mà không cập nhật.
 5. Giao subagent: truyền task_id cho subagent và yêu cầu nó tự task_start/task_progress/task_finish.
-agent = nhãn người làm, ví dụ "main", "sub:<tên>"."""
+agent = nhãn người làm, ví dụ "main", "sub:<tên>".
+PHÂN BIỆT 2 nghĩa của "update/cập nhật":
+- "update version agent-tasks", "update/upgrade/cập nhật/nâng cấp agent-tasks" (tên phần mềm, không kèm mã task/plan), "cài bản mới agent-tasks",
+  "pull agent-tasks mới" = NÂNG CẤP PHẦN MỀM → gọi upgrade_software. KHÔNG sửa task nào.
+- "cập nhật task T12", "update tiến độ", "báo cáo task", "cập nhật trạng thái" = TRẠNG THÁI TASK →
+  task_progress / task_finish / task_set_status / report.
+Không rõ nghĩa nào → hỏi lại 1 câu, không đoán."""
 
 mcp = _Server("agent_tasks", instructions=INSTRUCTIONS, log_level="WARNING")
 
@@ -177,6 +185,20 @@ def dashboard_open(open_browser: bool = True) -> dict:
     """Mở dashboard: tự bật nếu chưa chạy, mở trình duyệt, trả về url. Dùng khi user nói "mở dashboard",
     "xem dashboard", "dashboard ở đâu". Luôn đưa url cho user (trình duyệt có thể không mở được trên máy từ xa)."""
     return core.ensure_dashboard(wait=5.0, open_browser=open_browser)
+
+
+@mcp.tool()
+def upgrade_software() -> dict:
+    """NÂNG CẤP PHẦN MỀM agent-tasks lên bản mới nhất trên GitHub (git pull + cài lại MCP/hook/skill + khởi động lại
+    dashboard). Dùng khi user nói: "update version agent-tasks", "update agent-tasks", "upgrade agent-tasks", "cập nhật agent-tasks",
+    "nâng cấp agent-tasks", "cài bản mới agent-tasks", "pull agent-tasks mới". KHÔNG dùng để cập nhật trạng thái/tiến
+    độ task (đó là task_progress / task_finish). Sau khi chạy: báo user mở phiên mới để MCP server nạp bản mới."""
+    r = subprocess.run([sys.executable, str(core.ROOT / "install.py"), "update"], cwd=core.ROOT,
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+    out = (r.stdout + ("\n" + r.stderr if r.stderr else "")).strip()
+    return {"ok": r.returncode == 0, "repo": str(core.ROOT), "output": out[-3000:],
+            "next": "Mở phiên Claude/Codex mới (hoặc /mcp → reconnect agent_tasks) để dùng bản mới."
+            if r.returncode == 0 else "Nâng cấp lỗi — xem output (thường do repo có sửa đổi chưa commit hoặc lệch nhánh)."}
 
 
 def main():

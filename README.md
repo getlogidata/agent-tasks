@@ -16,7 +16,7 @@ install (clone the repo, download dependencies).
 | Component | File |
 |---|---|
 | Core + SQLite (WAL) | `agent_tasks/core.py` |
-| MCP over stdio (17 tools) | `agent_tasks/server.py` |
+| MCP over stdio (18 tools) | `agent_tasks/server.py` |
 | Hooks that enforce the workflow | `agent_tasks/hooks.py` |
 | Dashboard: collapsible plan sidebar grouped by project (search, quick filters) + Overview tab (KPIs, status breakdown, burn-up, tasks done per day, by plan/project, needs a decision as What? / Why? / To do?, longest running) + Task board tab (each task marked 👤 Human / 🤖 AI Agent, filter by assignee, Related documents that open in VS Code) + Log tab, English / Vietnamese (EN · VI switch, defaults to the browser language) | `agent_tasks/dashboard.py` + `dashboard.html` |
 | Workflow skill | `skill/agent-tasks/SKILL.md` |
@@ -82,7 +82,8 @@ copying the skill when Windows can't create symlinks (re-run `install.py` after 
 
 ### Updating
 
-After the repo changes on GitHub, run once on each machine (or tell Claude/Codex "update agent-tasks"):
+After the repo changes on GitHub, run once on each machine, or tell Claude/Codex **"update version agent-tasks"**
+(calls the `upgrade_software` tool; "update task…" means updating a task's status, which is different):
 
 ```bash
 python3 install.py update

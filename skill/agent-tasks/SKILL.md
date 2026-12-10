@@ -1,6 +1,6 @@
 ---
 name: agent-tasks
-description: Quy trình bắt buộc quản lý task qua MCP agent_tasks (mọi project đã bật agent_tasks — có khối [agent_tasks] đầu phiên) — lập plan từ research/plan thành task có phụ thuộc/task con/scope, chọn task chạy song song, nhận task, báo tiến độ ở mốc, kết thúc task, giao subagent, báo cáo. Dùng khi có plan/research cần triển khai, khi user nói "lên task", "chia task", "chạy song song", "làm task T..", "báo cáo tiến độ", "task nào tiếp", hoặc trước khi bắt đầu sửa code thuộc một plan.
+description: Quy trình bắt buộc quản lý task qua MCP agent_tasks (mọi project đã bật agent_tasks — có khối [agent_tasks] đầu phiên) — lập plan từ research/plan thành task có phụ thuộc/task con/scope, chọn task chạy song song, nhận task, báo tiến độ ở mốc, kết thúc task, giao subagent, báo cáo. Dùng khi có plan/research cần triển khai, khi user nói "lên task", "chia task", "chạy song song", "làm task T..", "báo cáo tiến độ", "task nào tiếp", hoặc trước khi bắt đầu sửa code thuộc một plan. Cũng dùng khi user nói "update version agent-tasks", "update/upgrade/cập nhật/nâng cấp agent-tasks" — đó là NÂNG CẤP PHẦN MỀM (gọi upgrade_software), không phải cập nhật trạng thái task.
 ---
 
 # agent-tasks
@@ -8,6 +8,16 @@ description: Quy trình bắt buộc quản lý task qua MCP agent_tasks (mọi 
 Sổ điều phối chung cho mọi phiên Claude (nhiều terminal, worktree, subagent). Dashboard: http://127.0.0.1:8765 (cổng theo config); user nói "mở dashboard" → gọi `dashboard_open` rồi đưa url.
 `repo` của plan = tên project trong khối [agent_tasks] đầu phiên. Không có khối đó (Codex, hoặc hook chưa chạy) → dùng
 tên thư mục gốc của repo (gốc git), cũng là giá trị mặc định khi bỏ trống `repo`.
+
+## 0. "Update agent-tasks" = nâng cấp phần mềm, KHÔNG phải cập nhật task
+
+| User nói | Nghĩa | Làm |
+|---|---|---|
+| "**update version agent-tasks**", "update / upgrade / cập nhật / nâng cấp **agent-tasks**", "cài bản mới agent-tasks", "pull agent-tasks mới" | Nâng cấp phần mềm | `upgrade_software` → báo kết quả + nhắc mở phiên mới. Không đụng task nào |
+| "cập nhật **task T12**", "update tiến độ", "cập nhật trạng thái", "báo cáo task" | Trạng thái task | `task_progress` / `task_finish` / `task_set_status` / `report` |
+
+Dấu hiệu: có tên phần mềm `agent-tasks` (có gạch nối) và không kèm mã task/plan ⇒ nâng cấp. Không chắc ⇒ hỏi 1 câu.
+Không có tool `upgrade_software` (bản cũ) ⇒ chạy `python3 <thư mục repo agent-tasks>/install.py update`.
 
 ## 1. Lập plan (từ research / plan / spec)
 

@@ -16,7 +16,7 @@ Dùng chung cho **nhiều project**, mỗi máy một DB và một dashboard.
 | Thành phần | File |
 |---|---|
 | Lõi + SQLite (WAL) | `agent_tasks/core.py` |
-| MCP stdio (17 tool) | `agent_tasks/server.py` |
+| MCP stdio (18 tool) | `agent_tasks/server.py` |
 | Hook ép quy trình | `agent_tasks/hooks.py` |
 | Dashboard: cột plan bên trái gom theo project, thu gọn được (tìm, lọc nhanh) + tab Tổng quan (KPI, phân bổ trạng thái, burn-up, task xong/ngày, theo plan/project, cần quyết theo khung Cái gì? / Tại sao? / Cần làm gì?, chạy lâu nhất) + tab Bảng task (mỗi task ghi rõ 👤 Người / 🤖 AI Agent làm, lọc theo người làm, mục Tài liệu liên quan mở thẳng trong VS Code) + tab Nhật ký, song ngữ Anh / Việt (nút EN · VI, mặc định theo ngôn ngữ trình duyệt) | `agent_tasks/dashboard.py` + `dashboard.html` |
 | Skill quy trình | `skill/agent-tasks/SKILL.md` |
@@ -82,7 +82,8 @@ chép skill khi Windows không tạo được symlink (sửa skill thì chạy l
 
 ### Cập nhật
 
-Khi repo trên GitHub có thay đổi, chạy một lần trên mỗi máy (hoặc nói với Claude/Codex "cập nhật agent-tasks"):
+Khi repo trên GitHub có thay đổi, chạy một lần trên mỗi máy, hoặc nói với Claude/Codex **"update version agent-tasks"**
+(gọi tool `upgrade_software`; còn "cập nhật task…" là cập nhật trạng thái task, việc khác):
 
 ```bash
 python3 install.py update
