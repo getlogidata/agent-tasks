@@ -82,14 +82,20 @@ chép skill khi Windows không tạo được symlink (sửa skill thì chạy l
 
 ### Cập nhật
 
-Khi repo trên GitHub có thay đổi, chạy một lần trên mỗi máy, hoặc nói với Claude/Codex **"update version agent-tasks"**
-(gọi tool `upgrade_software`; còn "cập nhật task…" là cập nhật trạng thái task, việc khác):
+Khi repo trên GitHub có thay đổi, làm một lần trên mỗi máy. Dán vào Claude Code hoặc Codex:
+
+```text
+update version agent-tasks
+```
+
+Câu này gọi tool `upgrade_software`. (Còn "cập nhật task…" là cập nhật trạng thái task, việc khác.)
+Không dùng Claude/Codex, hoặc máy đang ở bản cũ chưa có tool đó, thì chạy trong thư mục repo:
 
 ```bash
 python3 install.py update
 ```
 
-Lệnh này `git pull --ff-only`, cài lại những gì đã cài (Claude Code và/hoặc Codex) bằng chính `install.py` vừa kéo về,
+Cả hai cách đều `git pull --ff-only`, cài lại những gì đã cài (Claude Code và/hoặc Codex) bằng chính `install.py` vừa kéo về,
 và khởi động lại dashboard nếu đang chạy. Sau đó mở **phiên mới** để MCP server nạp code mới.
 Nếu pull lỗi (repo có sửa đổi tại chỗ hoặc lệch nhánh) thì xử lý git trước rồi chạy lại.
 

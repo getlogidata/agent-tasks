@@ -82,14 +82,20 @@ copying the skill when Windows can't create symlinks (re-run `install.py` after 
 
 ### Updating
 
-After the repo changes on GitHub, run once on each machine, or tell Claude/Codex **"update version agent-tasks"**
-(calls the `upgrade_software` tool; "update task…" means updating a task's status, which is different):
+After the repo changes on GitHub, do this once on each machine. Paste into Claude Code or Codex:
+
+```text
+update version agent-tasks
+```
+
+It calls the `upgrade_software` tool. ("update task…" means updating a task's status, which is different.)
+Without Claude/Codex, or on a version older than that tool, run in the repo folder:
 
 ```bash
 python3 install.py update
 ```
 
-It does `git pull --ff-only`, re-installs whatever is already installed (Claude Code and/or Codex) using the freshly pulled
+Either way it does `git pull --ff-only`, re-installs whatever is already installed (Claude Code and/or Codex) using the freshly pulled
 `install.py`, and restarts the dashboard if it was running. Then open a **new session** so the MCP server loads the new code.
 If the pull fails (local edits in the repo or a diverged branch), sort out git first and run it again.
 
