@@ -12,7 +12,7 @@ header{display:flex;gap:12px;align-items:center;padding:10px 16px;background:#ff
 header h1{font-size:15px;margin:0 8px 0 0}select,button,input,textarea{font:inherit}
 select{max-width:340px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:#fff}
 .kpis{display:flex;gap:14px;margin-left:auto;color:var(--mut)}.kpis b{color:var(--ink);font-size:14px}
-main{display:grid;grid-template-columns:1fr 320px;gap:14px;padding:14px 16px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:14px;padding:14px 16px}
 .board{display:grid;grid-template-columns:repeat(5,minmax(170px,1fr));gap:10px;align-items:start}
 .col{background:#eef0f4;border-radius:8px;padding:8px;min-height:120px}
 .col h3{margin:2px 4px 8px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);display:flex;justify-content:space-between}
@@ -109,7 +109,32 @@ aside h2,.panel h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;
 .pl .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pl .bar{grid-column:2/4;margin-top:0}.pl.closed{opacity:.65}
 .pl .tag{margin:0 0 0 2px}.tag.run{background:#e1ecfd;color:#1d4f9e}
 .sclosed{color:var(--mut);font-size:12px;padding:8px 4px;border-top:1px dashed var(--line);margin-top:8px;cursor:pointer;user-select:none}
-.phead{display:flex;align-items:baseline;gap:10px;margin-bottom:8px}.phead b{font-size:14px}
+.phead{display:flex;align-items:baseline;gap:10px}.phead b{font-size:14px}
+main.noaside{grid-template-columns:minmax(0,1fr) 34px}main.noaside aside .afull{display:none}main:not(.noaside) aside .arail{display:none}
+aside .arail{display:flex;flex-direction:column;align-items:center;gap:8px;position:sticky;top:61px}
+aside .arail .cur{writing-mode:vertical-rl;color:var(--mut);font-size:11.5px;white-space:nowrap;cursor:pointer}
+aside .arail .n{writing-mode:horizontal-tb;background:#fde3e3;color:#a12d2d;border-radius:9px;padding:0 5px;font-weight:600;font-size:11px}
+.ahead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}.ahead h2{margin:0}
+.bhead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+/* Sơ đồ phụ thuộc */
+#mapBox{display:none;overflow:auto;max-height:calc(100vh - 110px);background:#f6f7f9;border-radius:8px}
+.chain{background:#eef0f4;border-radius:10px;padding:10px 12px 12px;margin:0 0 12px;width:max-content;min-width:100%}
+.chain .ch{font-weight:650;margin-bottom:8px;display:flex;gap:10px;align-items:baseline;position:sticky;left:12px;width:max-content}
+.chain .ch span{color:var(--mut);font-weight:400;font-size:12px}
+.lanehd{font-weight:650;font-size:13.5px;margin:6px 2px 8px;display:flex;gap:8px;align-items:baseline;position:sticky;left:2px;width:max-content}
+.canvas{position:relative}#mapBox.withpanel .chain{border-right:calc(480px + 45vw) solid transparent;background-clip:padding-box}.chips{display:flex;flex-wrap:wrap;gap:10px}.chips .mnode{position:relative}
+.mnode{position:absolute;width:210px;height:76px;overflow:hidden;background:#fff;border:1px solid var(--line);border-left:4px solid var(--gray);border-radius:6px;padding:4px 8px;cursor:pointer;transition:opacity .12s;z-index:1}
+.mnode:hover{border-color:#c5cad6}.mnode .id{color:var(--mut);font-size:11px;display:flex;gap:3px;align-items:center;white-space:nowrap;overflow:hidden}
+.mnode .id .tag,.mnode .id .who{flex:none}.mnode .wv{color:var(--mut);margin-left:2px}
+.mnode .t{font-weight:600;font-size:12.5px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:1px}
+.mnode .m{color:var(--mut);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mnode .bar{position:absolute;left:8px;right:8px;bottom:4px;margin:0}
+.mnode.s-waiting{border-left-color:#c4cad6}.mnode.s-done,.mnode.s-cancelled{opacity:.6}.mnode.human{background:#fffaf3}
+.mnode.nomatch{opacity:.25}.maphl .mnode{opacity:.2}.maphl .mnode.on,.maphl .mnode.me{opacity:1}.maphl .mnode.me{box-shadow:0 0 0 2px var(--blue)}
+.mnode.sel{box-shadow:0 0 0 3px var(--blue)!important;opacity:1!important}
+svg.edges{position:absolute;left:0;top:0;pointer-events:none;overflow:visible;z-index:0}
+svg.edges path{fill:none;stroke:#a7aebd;stroke-width:1.4}svg.edges path.sat{stroke:#9bd3a9;stroke-dasharray:4 3}
+.maphl svg.edges path{opacity:.1}.maphl svg.edges path.on{opacity:1;stroke:var(--blue);stroke-width:2}
+.mapleg{display:flex;gap:14px;flex-wrap:wrap;color:var(--mut);font-size:11.5px;margin:0 0 8px}
 ul.al{list-style:none;padding:0;margin:0}.al>li{border:1px solid var(--line);border-left:3px solid var(--gray);border-radius:6px;padding:6px 8px;margin-bottom:6px;font-size:12px}
 .al>li.k-failed{border-left-color:var(--red)}.al>li.k-blocked{border-left-color:var(--amber)}.al>li.k-stale{border-left-color:#a12d2d}
 .al>li.k-overdue{border-left-color:var(--red)}.al>li.k-paused{border-left-color:var(--violet)}.al>li.k-custom{border-left-color:var(--blue)}
@@ -168,15 +193,19 @@ ul.al{list-style:none;padding:0;margin:0}.al>li{border:1px solid var(--line);bor
 <div id="tip"></div>
 <main id="boardView">
   <div>
-    <div class="phead" id="phead"></div>
-    <div id="wavesBox" style="margin-bottom:10px"></div>
+    <div class="bhead"><div class="phead" id="phead"></div>
+      <div class="tabs" id="viewSw"><button data-v="cols" data-i18n>Cột</button><button data-v="map" data-i18n>Sơ đồ</button></div></div>
     <div class="board" id="board"></div>
+    <div id="mapBox"></div>
   </div>
   <aside>
-    <section><h2 data-i18n>Cần chú ý</h2><ul class="al" id="att"></ul></section>
+   <div class="arail"><button class="scol" onclick="toggleAside()" title="Hiện cột Cần chú ý">‹</button><span class="n" id="asideN"></span><span class="cur" onclick="toggleAside()" data-i18n>Cần chú ý</span></div>
+   <div class="afull">
+    <section><div class="ahead"><h2 data-i18n>Cần chú ý</h2><button class="scol" onclick="toggleAside()" title="Thu gọn">›</button></div><ul class="al" id="att"></ul></section>
     <section><h2 data-i18n>👤 Việc của Người</h2><ul class="att" id="humanTodo"></ul></section>
     <section><h2 data-i18n>Phiên Claude (24h)</h2><div id="sessions"></div></section>
-      </aside>
+   </div>
+  </aside>
 </main>
 </div></div>
 <div class="panel" id="panel"></div>
@@ -215,7 +244,11 @@ const EN={'Tổng quan':'Overview','Bảng task':'Task board','Nhật ký':'Log'
  'Tài liệu liên quan':'Related documents','Nguồn plan':'Plan source','tài liệu':'docs',
  'Giao cho Người':'Assign to human','Giao cho AI Agent':'Assign to AI agent','Ai làm':'Done by',
  'việc của Người — agent không tự nhận':'human task — agents will not pick it up',
- 'Tìm plan…':'Search plans…','Sắp đến hạn':'Due soon','sắp đến hạn':'due soon','quá hạn':'overdue','Quá hạn':'Overdue',
+ 'Tìm plan…':'Search plans…','Chuỗi':'Chain','đợt':'waves','Việc độc lập':'Independent tasks',
+ 'không phụ thuộc ai, không ai chờ — làm lúc nào cũng được':'no dependencies either way — can be done any time','Ẩn cột bên phải':'Hide side panel','Hiện cột Cần chú ý':'Show the Needs attention panel',
+ 'Ẩn cột Cần chú ý để rộng chỗ cho bảng / sơ đồ':'Hide the Needs attention panel to give the board / map more room','Cột':'Columns','Sơ đồ':'Map','Đợt':'Wave','song song':'in parallel',
+ 'Mỗi cột là một đợt: task cùng cột chạy song song được':'Each column is a wave: tasks in the same column can run in parallel',
+ 'mũi tên: làm trước → làm sau':'arrow: do first → do next','Rê chuột vào task để sáng chuỗi phụ thuộc':'Hover a task to light up its dependency chain','Sắp đến hạn':'Due soon','sắp đến hạn':'due soon','quá hạn':'overdue','Quá hạn':'Overdue',
  'còn':'due in','ngày':'d','Hạn':'Due','theo':'from','Xoá hạn':'Clear due date','sắp đến hạn (≤ 2 ngày)':'due within 2 days','Tìm task… ( / )':'Search tasks… ( / )','Xoá':'Clear','Không có task khớp':'No matching tasks','Đang mở':'Open','Tất cả task đang mở':'All open tasks','Không có plan khớp':'No matching plans',
  'Đã đóng':'Closed','đã đóng':'closed','Thu gọn':'Collapse','Mở danh sách plan':'Show plan list','ok':'ok',
  'Cái gì?':'What?','Tại sao?':'Why?','Cần làm gì?':'To do?','Đã xử lý':'Resolved','Ẩn':'Hide',
@@ -259,6 +292,85 @@ function dueText(t){if(!t.due)return'';if(t.due_state==='overdue')return L('quá
 function dueTag(t){if(!t.due)return'';const tip=L('Hạn')+': '+t.due+(t.due_from?' ('+L('theo')+' '+t.due_from+')':'');
  return `<span class="tag due ${t.due_state||''}" title="${esc(tip)}">${esc(dueText(t))}</span>`}
 async function saveDue(id){const d=$('#dueD').value,tm=$('#dueT').value;await post(`/api/task/${id}/due`,{due:d?(tm?d+' '+tm:d):''});renderT(id)}
+/* ───────── Sơ đồ phụ thuộc: cột = đợt (cùng cột chạy song song được), mũi tên = phụ thuộc ───────── */
+let bview=localStorage.getItem('atBView')||'cols',mapSig='',MAP=null,mapCur=null;
+/* Cột bên phải (Cần chú ý · Việc của Người · Phiên): ẩn/hiện, nhớ lựa chọn; khi ẩn nút vẫn đếm số mục cần chú ý */
+let ATT_N=0;
+function asideBtn(){const n=$('#asideN');n.textContent=ATT_N||'';n.style.display=ATT_N?'':'none'}
+function toggleAside(){const off=$('#boardView').classList.toggle('noaside');localStorage.setItem('atAsideOff',off?'1':'');asideBtn();if(bview==='map')drawEdges()}
+if(localStorage.getItem('atAsideOff'))$('#boardView').classList.add('noaside');
+function setBView(v){bview=v;localStorage.setItem('atBView',v);mapSig='';
+ $('#board').style.display=v==='map'?'none':'';$('#mapBox').style.display=v==='map'?'block':'none';
+ document.querySelectorAll('#viewSw button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));load()}
+document.querySelectorAll('#viewSw button').forEach(b=>b.onclick=()=>setBView(b.dataset.v));
+const CLOSED_ST=['done','cancelled'];
+function buildMap(all,show){const by={},kids={};all.forEach(t=>{by[t.id]=t;if(t.parent_id)(kids[t.parent_id]=kids[t.parent_id]||[]).push(t.id)});
+ const leavesOf=id=>kids[id]?kids[id].flatMap(leavesOf):[id];
+ const nodes=all.filter(t=>!t.has_children&&(show||!CLOSED_ST.includes(t.status)));const inN=new Set(nodes.map(t=>t.id));
+ // phụ thuộc hiệu lực = của chính task + của task cha/tổ tiên; phụ thuộc vào task cha = vào mọi task lá của nó
+ const deps={};nodes.forEach(t=>{let ds=[...t.depends_on],p=t.parent_id;while(p&&by[p]){ds=ds.concat(by[p].depends_on);p=by[p].parent_id}
+  deps[t.id]=[...new Set(ds.flatMap(d=>by[d]?leavesOf(d):[d]))].filter(d=>inN.has(d)&&d!==t.id)});
+ const lv={},seen=new Set();const L_=id=>{if(id in lv)return lv[id];if(seen.has(id))return 1;seen.add(id);const t=by[id];
+  if(CLOSED_ST.includes(t.status))return lv[id]=0;
+  return lv[id]=1+Math.max(0,...deps[id].filter(d=>!CLOSED_ST.includes(by[d].status)).map(L_))};
+ nodes.forEach(t=>L_(t.id));
+ const down={};nodes.forEach(t=>deps[t.id].forEach(d=>(down[d]=down[d]||[]).push(t.id)));
+ return {by,nodes,deps,down,lv}}
+function mnode(t,dim,lvl,x,y){const cls=(t.status==='todo'||t.status==='paused')?(t.waiting_on&&t.waiting_on.length?'s-waiting':t.ready?'s-ready':'s-'+t.status):'s-'+t.status;
+ const sub=t.status==='in_progress'?`${esc(t.owner||'')} · ${t.progress}%`:t.status==='blocked'?esc(t.blocked_reason||''):stName(t.status==='todo'&&t.waiting_on&&t.waiting_on.length?'waiting':t.status==='todo'&&t.ready?'ready':t.status);
+ return `<div class="mnode ${cls}${t.assignee==='human'?' human':''}${dim?' nomatch':''}" data-id="${t.id}" onclick="mapClick(event,'${t.id}')"${x!=null?` style="left:${x}px;top:${y}px"`:''}>
+ <div class=id>${t.id}${lvl?`<span class=wv>· ${L('Đợt')} ${lvl}</span>`:''}${who(t)}${t.due?dueTag(t):''}${t.parent_id?`<span class=tag>⊂ ${t.parent_id}</span>`:''}</div><div class=t title="${esc(t.title)}">${hl(t.title)}</div><div class=m>${sub}</div>
+ ${t.status==='in_progress'?`<div class=bar><i style="width:${t.progress}%"></i></div>`:''}</div>`}
+const MW=210,MH=76,MGX=64,MGY=12;
+// Xếp 1 chuỗi: cột theo đợt; task không phụ thuộc ai đặt sát ngay trước task cần nó; sắp thứ tự trong cột nhiều vòng cho ít cắt nhau
+function layoutChain(ids,M){const base=Math.min(...ids.map(i=>M.lv[i])),col={};ids.forEach(i=>col[i]=M.lv[i]-base);
+ ids.filter(i=>!M.deps[i].length&&(M.down[i]||[]).length&&!CLOSED_ST.includes(M.by[i].status)).forEach(i=>col[i]=Math.max(0,Math.min(...M.down[i].map(x=>col[x]))-1));
+ const layers=[];ids.forEach(i=>(layers[col[i]]=layers[col[i]]||[]).push(i));for(let k=0;k<layers.length;k++)layers[k]=layers[k]||[];
+ layers.forEach(l=>l.sort((a,b)=>+a.slice(1)-+b.slice(1)));const ord={};layers.forEach(l=>l.forEach((i,j)=>ord[i]=j));
+ const bc=(i,adj)=>{const xs=(adj[i]||[]).filter(x=>x in ord).map(x=>ord[x]);return xs.length?xs.reduce((a,b)=>a+b)/xs.length:ord[i]};
+ for(let it=0;it<8;it++){const fwd=it%2===0,adj=fwd?M.deps:M.down;(fwd?layers.slice(1):layers.slice(0,-1).reverse()).forEach(l=>{l.sort((a,b)=>bc(a,adj)-bc(b,adj));l.forEach((i,j)=>ord[i]=j)})}
+ const maxR=Math.max(...layers.map(l=>l.length)),pos={};
+ layers.forEach((l,k)=>{const off=(maxR-l.length)*(MH+MGY)/2;l.forEach((i,j)=>pos[i]={x:k*(MW+MGX),y:off+j*(MH+MGY)})});
+ return {pos,w:layers.length*(MW+MGX)-MGX,h:maxR*(MH+MGY)-MGY,waves:new Set(ids.filter(i=>!CLOSED_ST.includes(M.by[i].status)).map(i=>M.lv[i])).size}}
+function edgesFor(pos,ids,M){let g='<defs><marker id=ah viewBox="0 0 8 8" refX=7 refY=4 markerWidth=7 markerHeight=7 orient=auto><path d="M0,0 L8,4 L0,8 z" fill="#a7aebd"/></marker><marker id=ahb viewBox="0 0 8 8" refX=7 refY=4 markerWidth=7 markerHeight=7 orient=auto><path d="M0,0 L8,4 L0,8 z" fill="#2f6fec"/></marker></defs>';
+ ids.forEach(id=>M.deps[id].forEach(d=>{const a=pos[d],b=pos[id];if(!a||!b)return;const x1=a.x+MW,y1=a.y+MH/2,x2=b.x-2,y2=b.y+MH/2,dx=Math.max(28,(x2-x1)/2);
+  g+=`<path data-a="${d}" data-b="${id}" class="${CLOSED_ST.includes(M.by[d].status)?'sat':''}" d="M${x1},${y1} C${x1+dx},${y1} ${x2-dx},${y2} ${x2},${y2}" marker-end="url(#ah)"/>`}));return g}
+function renderMap(all,show,wf){const M=buildMap(all,show);MAP=M;
+ const match=t=>(!wf||(t.assignee||'agent')===wf)&&tqMatch(t);
+ const sig=JSON.stringify([lang,plan,wf,tq,M.nodes.map(t=>[t.id,t.status,t.progress,t.title,t.due_state,t.due,t.owner,t.assignee,t.ready,M.lv[t.id],M.deps[t.id]])]);
+ if(sig===mapSig){mapHL(mapCur||mapSel);return}mapSig=sig;
+ if(!M.nodes.length){$('#mapBox').innerHTML=`<div class=empty>${L('Chưa có task')}</div>`;return}
+ const lanes={};M.nodes.forEach(t=>(lanes[t.plan_id]=lanes[t.plan_id]||[]).push(t));let h='';
+ Object.entries(lanes).sort((a,b)=>+b[0].slice(1)-+a[0].slice(1)).forEach(([pid,ts])=>{const P=PLANS.find(p=>p.id===pid);
+  if(!plan)h+=`<div class=lanehd>${pid} ${esc(P?P.title:'')}<span class=muted>${esc(P&&P.repo||'')}</span></div>`;
+  // chuỗi = nhóm task dính nhau qua phụ thuộc (trong cùng plan)
+  const ids=ts.map(t=>t.id),inP=new Set(ids),comp={};let n=0;
+  ids.forEach(i=>{if(i in comp)return;const st=[i];comp[i]=n;while(st.length){const c=st.pop();[...M.deps[c],...(M.down[c]||[])].forEach(x=>{if(inP.has(x)&&!(x in comp)){comp[x]=n;st.push(x)}})}n++});
+  const gs={};ids.forEach(i=>(gs[comp[i]]=gs[comp[i]]||[]).push(i));
+  const chains=Object.values(gs).filter(g=>g.length>1).sort((a,b)=>b.length-a.length||+a[0].slice(1)-+b[0].slice(1)),solo=Object.values(gs).filter(g=>g.length===1).flat();
+  chains.forEach((g,k)=>{const r=layoutChain(g,M);
+   h+=`<div class=chain><div class=ch>${L('Chuỗi')} ${k+1}<span>${g.length} task · ${r.waves} ${L('đợt')}</span></div><div class=canvas style="width:${r.w}px;height:${r.h}px"><svg class=edges width=${r.w} height=${r.h}>${edgesFor(r.pos,g,M)}</svg>`+
+    g.map(i=>{const t=M.by[i];return mnode(t,!match(t),CLOSED_ST.includes(t.status)?0:M.lv[i],r.pos[i].x,r.pos[i].y)}).join('')+'</div></div>'});
+  if(solo.length)h+=`<div class=chain><div class=ch>${L('Việc độc lập')}<span>${solo.length} task · ${L('không phụ thuộc ai, không ai chờ — làm lúc nào cũng được')}</span></div><div class=chips>${solo.map(i=>{const t=M.by[i];return mnode(t,!match(t),CLOSED_ST.includes(t.status)?0:M.lv[i])}).join('')}</div></div>`});
+ mapCur=null;$('#mapBox').innerHTML=h;
+ document.querySelectorAll('#mapBox .mnode').forEach(n=>{n.onmouseenter=()=>mapHL(mapCur=n.dataset.id);n.onmouseleave=()=>mapHL((mapCur=null)||mapSel)});
+ if(mapSel&&!M.by[mapSel])mapSel=null;mapHL(mapSel)}
+function drawEdges(){}
+// bấm task: giữ focus (sáng chuỗi, mờ phần còn lại), cuộn task ra giữa khung, mở khung chi tiết; bấm lại / bấm chỗ trống = bỏ
+let mapSel=null;
+function mapClick(e,id){e.stopPropagation();mapSel=mapSel===id&&$('#panel').classList.contains('open')?null:id;mapHL(mapSel);
+ if(!mapSel){closeP();return}$('#mapBox').classList.add('withpanel');openT(id);const n=document.querySelector(`#mapBox .mnode[data-id="${id}"]`),box=$('#mapBox');
+ if(n){const r=n.getBoundingClientRect(),b=box.getBoundingClientRect(),pw=innerWidth>900?480:0,vis=Math.min(b.right,innerWidth-pw)-b.left;
+  box.scrollBy({left:r.left+r.width/2-(b.left+vis/2),top:r.top+r.height/2-(b.top+b.height/2),behavior:'smooth'})}}
+$('#mapBox').addEventListener('click',e=>{if(!e.target.closest('.mnode')&&mapSel){mapSel=null;mapHL(null)}});
+function mapHL(id){const box=$('#mapBox');box.querySelectorAll('.mnode.sel').forEach(x=>x.classList.remove('sel'));
+ if(mapSel){const s=box.querySelector(`.mnode[data-id="${mapSel}"]`);if(s)s.classList.add('sel')}
+ if(!id||!MAP){box.classList.remove('maphl');box.querySelectorAll('.on,.me').forEach(x=>x.classList.remove('on','me'));
+  box.querySelectorAll('path[marker-end]').forEach(p=>p.setAttribute('marker-end','url(#ah)'));return}
+ const walk=(start,adj)=>{const out=new Set(),st=[start];while(st.length){const c=st.pop();(adj[c]||[]).forEach(x=>{if(!out.has(x)){out.add(x);st.push(x)}})}return out};
+ const set=new Set([id,...walk(id,MAP.deps),...walk(id,MAP.down)]);box.classList.add('maphl');
+ box.querySelectorAll('.mnode').forEach(n=>{n.classList.toggle('on',set.has(n.dataset.id));n.classList.toggle('me',n.dataset.id===id)});
+ box.querySelectorAll('svg.edges path[data-a]').forEach(p=>{const on=set.has(p.dataset.a)&&set.has(p.dataset.b);p.classList.toggle('on',on);p.setAttribute('marker-end',on?'url(#ahb)':'url(#ah)')})}
 function card(t){const cls=(t.status==='todo'&&t.ready?'s-ready':'s-'+t.status)+(t.assignee==='human'?' human':'');
  const tags=[who(t)];if(t.due)tags.push(dueTag(t));if((t.docs||[]).length)tags.push(`<span class=tag title="${esc(L('Tài liệu liên quan'))}: ${esc(t.docs.join(', '))}">📄 ${t.docs.length}</span>`);if(t.parent_id)tags.push(`<span class=tag>⊂ ${t.parent_id}</span>`);if(t.priority==1)tags.push(`<span class="tag warn">${L('ưu tiên')}</span>`);
  if(t.stale)tags.push(`<span class="tag err">${L('im lặng')}</span>`);if(t.status==='cancelled')tags.push(`<span class=tag>${L('huỷ')}</span>`);
@@ -272,10 +384,10 @@ async function load(){const r=await fetch('/api/state?done='+($('#showDone').che
  const cp=d.plans.find(p=>p.id===plan);
  $('#phead').innerHTML=cp?`<b>${cp.id} ${esc(cp.title)}</b><span class=muted>${esc(cp.repo||'')} · ${cp.counts.done||0}/${cp.total} ${L('xong')}${cp.status!=='active'?' · '+L('đã đóng'):''}</span>`:`<b>${L('Tất cả task đang mở')}</b>`;
  const R=d.report,c=R.counts;$('#kpis').innerHTML=`<span><b>${R.total}</b> ${L('task')}</span><span><b>${c.in_progress||0}</b> ${L('chạy')}</span><span><b>${(c.blocked||0)+(c.failed||0)}</b> ${L('chặn/lỗi')}</span><span><b>${R.pct_done}%</b> ${L('xong')}</span>`;
- $('#wavesBox').innerHTML=R.waves&&R.waves.length?`<span class=muted>${L('Đợt song song còn lại:')} </span>`+'<span class=waves>'+R.waves.map((w,i)=>`<span class=wave>#${i+1}: ${w.join(' ')}</span>`).join('')+'</span>':'';
  const show=$('#showDone').checked||!!tq,wf=$('#who').value,leaves=d.tasks.filter(t=>!t.has_children&&(show||!['done','cancelled'].includes(t.status))&&(!wf||(t.assignee||'agent')===wf)&&tqMatch(t));
- $('#board').innerHTML=COLS.map(([k,n])=>{const ts=leaves.filter(t=>colOf(t)===k);return `<div class=col><h3>${L(n)}<span>${ts.length}</span></h3>${ts.map(card).join('')}</div>`}).join('');
+ if(bview==='map')renderMap(d.tasks,show,wf);else $('#board').innerHTML=COLS.map(([k,n])=>{const ts=leaves.filter(t=>colOf(t)===k);return `<div class=col><h3>${L(n)}<span>${ts.length}</span></h3>${ts.map(card).join('')}</div>`}).join('');
  $('#att').innerHTML=(R.attention.length?alHtml(R.attention):`<li class=muted style="border:0;padding:0">${L('Không có')}</li>`)+(R.next_parallel_batch.length?`<li class=nx><div class=h><span class="tag blue">${L('Agent giao tiếp được ngay')}</span></div>${esc(R.next_parallel_batch.join('; '))}</li>`:'');
+ ATT_N=R.attention.length;asideBtn();
  $('#humanTodo').innerHTML=(R.human_ready||[]).length?R.human_ready.map(a=>`<li>${esc(a)}</li>`).join(''):`<li class=muted>${L('Không có việc nào đang chờ Người')}</li>`;
  $('#sessions').innerHTML=d.sessions.map(s=>`<div class=ev><span class=k>${s.session}</span> ${esc(s.repo||'')} <span class=tag>${stName(s.status)}</span> ${s.tasks.join(' ')}<div class=ts>${s.last_seen}</div></div>`).join('')||`<span class=muted>${L('Chưa có')}</span>`;
 
@@ -332,7 +444,7 @@ function agentText(t){const ctx=[t.plan_id,t.repo].filter(Boolean).join(', ');re
 async function copyTask(ev,id,btn){ev.stopPropagation();const t=TK[id]||await (await fetch('/api/task/'+id)).json();const txt=agentText(t);
  try{await navigator.clipboard.writeText(txt)}catch(_){const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}
  const old=btn.innerHTML;btn.classList.add('ok');btn.innerHTML=btn.classList.contains('cp')?'✓':'✓ '+L('Đã copy');clearTimeout(btn._t);btn._t=setTimeout(()=>{btn.classList.remove('ok');btn.innerHTML=old},1400)}
-function closeP(){openTask=null;$('#panel').classList.remove('open')}
+function closeP(){openTask=null;$('#panel').classList.remove('open');$('#mapBox').classList.remove('withpanel');if(typeof mapSel!=='undefined'&&mapSel){mapSel=null;mapHL(null)}}
 // Bấm ra ngoài drawer (trừ chỗ mở task khác) hoặc nhấn Esc → đóng
 document.addEventListener('click',e=>{if(!$('#panel').classList.contains('open')||!e.target.isConnected)return;
  if(e.target.closest('#panel,[onclick*="openT"],.cp'))return;closeP()});
@@ -484,7 +596,7 @@ async function refresh(){await load();if(tab==='ov')await loadOverview();else if
 $('#showDone').onchange=load;
 $('#tq').oninput=e=>{tq=e.target.value.trim().toLowerCase();$('#tqBox').classList.toggle('has',!!tq);load()};
 $('#tq').onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();clearTq();e.target.blur()}};
-document.addEventListener('keydown',e=>{if(e.key==='/'&&!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)){e.preventDefault();if(tab!=='board')setTab('board');$('#tq').focus()}});$('#who').onchange=load;applyLang();setTab(tab);setInterval(refresh,5000);
+document.addEventListener('keydown',e=>{if(e.key==='/'&&!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)){e.preventDefault();if(tab!=='board')setTab('board');$('#tq').focus()}});$('#who').onchange=load;applyLang();setBView(bview);setTab(tab);setInterval(refresh,5000);
 </script>
 </body>
 </html>

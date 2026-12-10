@@ -18,7 +18,7 @@ Dùng chung cho **nhiều project**, mỗi máy một DB và một dashboard.
 | Lõi + SQLite (WAL) | `agent_tasks/core.py` |
 | MCP stdio (18 tool) | `agent_tasks/server.py` |
 | Hook ép quy trình | `agent_tasks/hooks.py` |
-| Dashboard: cột plan bên trái gom theo project, thu gọn được (tìm, lọc nhanh) + tab Tổng quan (KPI, phân bổ trạng thái, burn-up, task xong/ngày, theo plan/project, cần quyết theo khung Cái gì? / Tại sao? / Cần làm gì?, chạy lâu nhất) + tab Bảng task (mỗi task ghi rõ 👤 Người / 🤖 AI Agent làm, hạn chót đổi màu theo độ gấp kèm cảnh báo quá hạn, lọc theo người làm, tìm task, mục Tài liệu liên quan mở thẳng trong VS Code) + tab Nhật ký, song ngữ Anh / Việt (nút EN · VI, mặc định theo ngôn ngữ trình duyệt) | `agent_tasks/dashboard.py` + `dashboard.html` |
+| Dashboard: cột plan bên trái gom theo project, thu gọn được (tìm, lọc nhanh) + tab Tổng quan (KPI, phân bổ trạng thái, burn-up, task xong/ngày, theo plan/project, cần quyết theo khung Cái gì? / Tại sao? / Cần làm gì?, chạy lâu nhất) + tab Bảng task có nút gạt Cột / Sơ đồ (sơ đồ tự tách plan thành các chuỗi task phụ thuộc nhau, mỗi chuỗi đi trái → phải theo đợt, cộng ô Việc độc lập; rê chuột hoặc bấm vào task để sáng cả chuỗi, bấm còn đưa task ra giữa và mở chi tiết) và cột bên phải ẩn được (mỗi task ghi rõ 👤 Người / 🤖 AI Agent làm, hạn chót đổi màu theo độ gấp kèm cảnh báo quá hạn, lọc theo người làm, tìm task, mục Tài liệu liên quan mở thẳng trong VS Code) + tab Nhật ký, song ngữ Anh / Việt (nút EN · VI, mặc định theo ngôn ngữ trình duyệt) | `agent_tasks/dashboard.py` + `dashboard.html` |
 | Skill quy trình | `skill/agent-tasks/SKILL.md` |
 | Cài đặt + quản lý project | `install.py` |
 

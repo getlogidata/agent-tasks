@@ -18,7 +18,7 @@ install (clone the repo, download dependencies).
 | Core + SQLite (WAL) | `agent_tasks/core.py` |
 | MCP over stdio (18 tools) | `agent_tasks/server.py` |
 | Hooks that enforce the workflow | `agent_tasks/hooks.py` |
-| Dashboard: collapsible plan sidebar grouped by project (search, quick filters) + Overview tab (KPIs, status breakdown, burn-up, tasks done per day, by plan/project, needs a decision as What? / Why? / To do?, longest running) + Task board tab (each task marked 👤 Human / 🤖 AI Agent, due dates colored by urgency with overdue alerts, filter by assignee, search, Related documents that open in VS Code) + Log tab, English / Vietnamese (EN · VI switch, defaults to the browser language) | `agent_tasks/dashboard.py` + `dashboard.html` |
+| Dashboard: collapsible plan sidebar grouped by project (search, quick filters) + Overview tab (KPIs, status breakdown, burn-up, tasks done per day, by plan/project, needs a decision as What? / Why? / To do?, longest running) + Task board tab with a Columns / Map switch (the map splits a plan into independent chains of dependent tasks, each laid out left → right by wave, plus a box of independent tasks; hover or click a task to light up its chain, click also centers it and opens the details) and a hideable side panel (each task marked 👤 Human / 🤖 AI Agent, due dates colored by urgency with overdue alerts, filter by assignee, search, Related documents that open in VS Code) + Log tab, English / Vietnamese (EN · VI switch, defaults to the browser language) | `agent_tasks/dashboard.py` + `dashboard.html` |
 | Workflow skill | `skill/agent-tasks/SKILL.md` |
 | Install + project management | `install.py` |
 
