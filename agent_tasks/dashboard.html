@@ -19,8 +19,18 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:14px;padding:14p
 .card{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--gray);border-radius:6px;padding:7px 9px;margin-bottom:7px;cursor:pointer}
 .card:hover{border-color:#c5cad6}.card .id{color:var(--mut);font-size:11px;font-variant-numeric:tabular-nums}
 .card .t{font-weight:600;margin:1px 0 3px}.card .m{color:var(--mut);font-size:11px}
-.s-in_progress{border-left-color:var(--blue)}.s-done{border-left-color:var(--green);opacity:.75}.s-blocked{border-left-color:var(--amber)}
-.s-failed{border-left-color:var(--red)}.s-paused{border-left-color:var(--violet)}.s-ready{border-left-color:#5aa0ff}
+/* Màu trạng thái dùng chung (cùng bảng ST của biểu đồ Tổng quan): --sc vạch/chấm, --sb nền nhạt, --st chữ nhãn */
+.s-todo{--sc:#8a93a6;--sb:#fff;--st:#4b5466}.s-waiting{--sc:#c4cad6;--sb:#fafbfc;--st:#6b7385}
+.s-ready{--sc:#5aa0ff;--sb:#f1f7ff;--st:#1d5fb8}.s-in_progress{--sc:#257de0;--sb:#e8f1fd;--st:#174f96}
+.s-blocked{--sc:#e5a000;--sb:#fff6df;--st:#7a5300}.s-failed{--sc:#dc3c3d;--sb:#fdeceb;--st:#9e2223}
+.s-paused{--sc:#f18a59;--sb:#fff0e8;--st:#9a4415}.s-done{--sc:#0aac23;--sb:#eaf7ec;--st:#0b6b1c}
+.s-cancelled{--sc:#b0b6c3;--sb:#f4f5f7;--st:#6b7385}
+.card[class*=" s-"],.mnode[class*=" s-"]{border-left:5px solid var(--sc);background:var(--sb)}
+.card.s-done,.card.s-cancelled{opacity:.8}.s-cancelled .t{text-decoration:line-through}
+.stp{display:inline-flex;align-items:center;gap:4px;padding:0 7px 0 6px;border-radius:9px;font-size:10.5px;font-weight:600;
+ background:#fff;color:var(--st);border:1px solid var(--sc);white-space:nowrap;line-height:16px;vertical-align:1px}
+.stp::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--sc)}
+.panel h2 .stp{font-size:12px;line-height:20px;padding:0 9px 0 7px;text-transform:none;letter-spacing:0;margin:0 6px}
 .bar{height:4px;background:var(--line);border-radius:2px;margin-top:5px;overflow:hidden}.bar i{display:block;height:100%;background:var(--blue)}
 .tag{display:inline-block;padding:0 6px;border-radius:9px;font-size:10.5px;background:#eef0f4;color:var(--mut);margin-right:3px}
 .tag.warn{background:#fff1d6;color:#8a5a00}.tag.err{background:#fde3e3;color:#a12d2d}
@@ -88,7 +98,6 @@ aside h2,.panel h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;
 .btn-copy:hover{background:#2459c4}.tag.blue{background:#e1ecfd;color:#1d4f9e}
 .who{display:inline-flex;align-items:center;gap:3px;padding:0 6px;border-radius:9px;font-size:10.5px;font-weight:600;margin-right:3px;white-space:nowrap}
 .who.human{background:#ffedd5;color:#9a4b00}.who.agent{background:#ede7fb;color:#5b34a8}
-.card.human{background:#fffaf3}
 .tag.due{font-variant-numeric:tabular-nums}.tag.due.soon{background:#fff1d6;color:#8a5a00;font-weight:600}.tag.due.overdue{background:#fde3e3;color:#a12d2d;font-weight:600}
 .pmeta{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:6px 0}.pmeta a.tag{cursor:pointer;text-decoration:none}
 .pkv{display:grid;grid-template-columns:max-content 1fr;gap:2px 10px;margin:8px 0;font-size:12.5px}.pkv a{color:var(--blue);cursor:pointer}.pkv span{word-break:break-word}
@@ -155,7 +164,7 @@ aside .arail .n{writing-mode:horizontal-tb;background:#fde3e3;color:#a12d2d;bord
 .mnode .id .tag,.mnode .id .who{flex:none}.mnode .wv{color:var(--mut);margin-left:2px}
 .mnode .t{font-weight:600;font-size:12.5px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:1px}
 .mnode .m{color:var(--mut);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mnode .bar{position:absolute;left:8px;right:8px;bottom:4px;margin:0}
-.mnode.s-waiting{border-left-color:#c4cad6}.mnode.s-done,.mnode.s-cancelled{opacity:.6}.mnode.human{background:#fffaf3}
+.mnode.s-done,.mnode.s-cancelled{opacity:.8}.mnode .m .stp{margin-right:4px}
 .mnode.nomatch{opacity:.25}.maphl .mnode{opacity:.2}.maphl .mnode.on,.maphl .mnode.me{opacity:1}.maphl .mnode.me{box-shadow:0 0 0 2px var(--blue)}
 .mnode.sel{box-shadow:0 0 0 3px var(--blue)!important;opacity:1!important}
 svg.edges{position:absolute;left:0;top:0;pointer-events:none;overflow:visible;z-index:0}
@@ -353,27 +362,50 @@ function buildMap(all,show){const by={},kids={};all.forEach(t=>{by[t.id]=t;if(t.
   if(CLOSED_ST.includes(t.status))return lv[id]=0;
   return lv[id]=1+Math.max(0,...deps[id].filter(d=>!CLOSED_ST.includes(by[d].status)).map(L_))};
  nodes.forEach(t=>L_(t.id));
+ // glv = độ sâu phụ thuộc thật (mọi trạng thái) → cột vẽ; lv chỉ đếm phụ thuộc chưa xong → số đợt hiển thị
+ const glv={},sg=new Set();const G_=id=>{if(id in glv)return glv[id];if(sg.has(id))return 0;sg.add(id);
+  return glv[id]=deps[id].length?1+Math.max(...deps[id].map(G_)):0};nodes.forEach(t=>G_(t.id));
  const down={};nodes.forEach(t=>deps[t.id].forEach(d=>(down[d]=down[d]||[]).push(t.id)));
- return {by,nodes,deps,down,lv}}
+ return {by,nodes,deps,down,lv,glv}}
 function mnode(t,dim,lvl,x,y){const cls=(t.status==='todo'||t.status==='paused')?(t.waiting_on&&t.waiting_on.length?'s-waiting':t.ready?'s-ready':'s-'+t.status):'s-'+t.status;
- const sub=t.status==='in_progress'?`${esc(t.owner||'')} · ${t.progress}%`:t.status==='blocked'?esc(t.blocked_reason||''):stName(t.status==='todo'&&t.waiting_on&&t.waiting_on.length?'waiting':t.status==='todo'&&t.ready?'ready':t.status);
+ const k=cls.slice(2),sub=stp(k)+(t.status==='in_progress'?`${esc(t.owner||'')} · ${t.progress}%`:t.status==='blocked'?esc(t.blocked_reason||''):k==='waiting'?t.waiting_on.join(', '):'');
  return `<div class="mnode ${cls}${t.assignee==='human'?' human':''}${dim?' nomatch':''}" data-id="${t.id}" onclick="mapClick(event,'${t.id}')"${x!=null?` style="left:${x}px;top:${y}px"`:''}>
  <div class=id>${t.id}${lvl?`<span class=wv>· ${L('Đợt')} ${lvl}</span>`:''}${who(t)}${t.due?dueTag(t):''}${t.parent_id?`<span class=tag>⊂ ${t.parent_id}</span>`:''}</div><div class=t title="${esc(t.title)}">${hl(t.title)}</div><div class=m>${sub}</div>
  ${t.status==='in_progress'?`<div class=bar><i style="width:${t.progress}%"></i></div>`:''}</div>`}
-const MW=210,MH=76,MGX=64,MGY=12;
-// Xếp 1 chuỗi: cột theo đợt; task không phụ thuộc ai đặt sát ngay trước task cần nó; sắp thứ tự trong cột nhiều vòng cho ít cắt nhau
-function layoutChain(ids,M){const base=Math.min(...ids.map(i=>M.lv[i])),col={};ids.forEach(i=>col[i]=M.lv[i]-base);
- ids.filter(i=>!M.deps[i].length&&(M.down[i]||[]).length&&!CLOSED_ST.includes(M.by[i].status)).forEach(i=>col[i]=Math.max(0,Math.min(...M.down[i].map(x=>col[x]))-1));
- const layers=[];ids.forEach(i=>(layers[col[i]]=layers[col[i]]||[]).push(i));for(let k=0;k<layers.length;k++)layers[k]=layers[k]||[];
- layers.forEach(l=>l.sort((a,b)=>+a.slice(1)-+b.slice(1)));const ord={};layers.forEach(l=>l.forEach((i,j)=>ord[i]=j));
- const bc=(i,adj)=>{const xs=(adj[i]||[]).filter(x=>x in ord).map(x=>ord[x]);return xs.length?xs.reduce((a,b)=>a+b)/xs.length:ord[i]};
- for(let it=0;it<8;it++){const fwd=it%2===0,adj=fwd?M.deps:M.down;(fwd?layers.slice(1):layers.slice(0,-1).reverse()).forEach(l=>{l.sort((a,b)=>bc(a,adj)-bc(b,adj));l.forEach((i,j)=>ord[i]=j)})}
- const maxR=Math.max(...layers.map(l=>l.length)),pos={};
- layers.forEach((l,k)=>{const off=(maxR-l.length)*(MH+MGY)/2;l.forEach((i,j)=>pos[i]={x:k*(MW+MGX),y:off+j*(MH+MGY)})});
- return {pos,w:layers.length*(MW+MGX)-MGX,h:maxR*(MH+MGY)-MGY,waves:new Set(ids.filter(i=>!CLOSED_ST.includes(M.by[i].status)).map(i=>M.lv[i])).size}}
-function edgesFor(pos,ids,M){let g='<defs><marker id=ah viewBox="0 0 8 8" refX=7 refY=4 markerWidth=7 markerHeight=7 orient=auto><path d="M0,0 L8,4 L0,8 z" fill="#a7aebd"/></marker><marker id=ahb viewBox="0 0 8 8" refX=7 refY=4 markerWidth=7 markerHeight=7 orient=auto><path d="M0,0 L8,4 L0,8 z" fill="#2f6fec"/></marker></defs>';
- ids.forEach(id=>M.deps[id].forEach(d=>{const a=pos[d],b=pos[id];if(!a||!b)return;const x1=a.x+MW,y1=a.y+MH/2,x2=b.x-2,y2=b.y+MH/2,dx=Math.max(28,(x2-x1)/2);
-  g+=`<path data-a="${d}" data-b="${id}" class="${CLOSED_ST.includes(M.by[d].status)?'sat':''}" d="M${x1},${y1} C${x1+dx},${y1} ${x2-dx},${y2} ${x2},${y2}" marker-end="url(#ah)"/>`}));return g}
+const MW=210,MH=76,MGX=64,MGY=12,DH=8;
+/* Xếp 1 chuỗi (kiểu Sugiyama): cột = độ sâu phụ thuộc thật (kể cả task đã xong → mũi tên luôn đi trái → phải);
+   task không phụ thuộc ai đặt sát ngay trước task cần nó; cạnh vắt qua nhiều cột đi qua điểm ẩn ở khe từng cột
+   (không xuyên ô task); sắp thứ tự trong cột cho ít cắt nhau rồi kéo mỗi ô về ngang hàng các task nối với nó */
+function layoutChain(ids,M){const inC=new Set(ids),real=new Set(ids),col={};ids.forEach(i=>col[i]=M.glv[i]);
+ const base=Math.min(...ids.map(i=>col[i]));ids.forEach(i=>col[i]-=base);
+ ids.filter(i=>!M.deps[i].length).forEach(i=>{const dn=(M.down[i]||[]).filter(x=>inC.has(x));if(dn.length)col[i]=Math.max(0,Math.min(...dn.map(x=>col[x]))-1)});
+ const nL=Math.max(...ids.map(i=>col[i]))+1,layers=Array.from({length:nL},()=>[]);ids.forEach(i=>layers[col[i]].push(i));
+ const pre={},suc={},route={},link=(a,b)=>{(suc[a]=suc[a]||[]).push(b);(pre[b]=pre[b]||[]).push(a)};
+ ids.forEach(v=>M.deps[v].forEach(u=>{if(!inC.has(u))return;let prev=u;const via=[];
+  for(let c=col[u]+1;c<col[v];c++){const d=`~${u}>${v}@${c}`;layers[c].push(d);via.push(d);link(prev,d);prev=d}
+  link(prev,v);route[u+'>'+v]=via}));
+ const num=i=>real.has(i)?+i.slice(1):1e9,ord={};
+ layers.forEach(l=>{l.sort((a,b)=>num(a)-num(b));l.forEach((i,j)=>ord[i]=j)});
+ const bc=(i,adj)=>{const xs=(adj[i]||[]).map(x=>ord[x]);return xs.length?xs.reduce((a,b)=>a+b)/xs.length:ord[i]};
+ for(let it=0;it<12;it++){const fwd=it%2===0,adj=fwd?pre:suc;(fwd?layers.slice(1):layers.slice(0,-1).reverse()).forEach(l=>{l.sort((a,b)=>bc(a,adj)-bc(b,adj));l.forEach((i,j)=>ord[i]=j)})}
+ const hh=i=>real.has(i)?MH:DH,y={},cy=i=>y[i]+hh(i)/2;
+ layers.forEach(l=>{let t=0;l.forEach(i=>{y[i]=t;t+=hh(i)+MGY})});
+ // đặt 1 cột: giữ thứ tự, mỗi ô gần vị trí mong muốn nhất mà không chồng nhau (gộp khối, khối lấy trung bình)
+ const place=(l,want)=>{const bl=[];l.forEach(i=>{bl.push({ids:[i],w:want[i],h:hh(i)});
+   while(bl.length>1){const p=bl[bl.length-2],c=bl[bl.length-1];if(p.w+p.h+MGY<=c.w)break;
+    const ids=[...p.ids,...c.ids];let off=0,sm=0;ids.forEach(k=>{sm+=want[k]-off;off+=hh(k)+MGY});bl.splice(-2,2,{ids,w:sm/ids.length,h:off-MGY})}});
+  bl.forEach(b=>{let t=b.w;b.ids.forEach(k=>{y[k]=t;t+=hh(k)+MGY})})};
+ for(let it=0;it<8;it++){const fwd=it%2===0,adj=fwd?pre:suc;(fwd?layers.slice(1):layers.slice(0,-1).reverse()).forEach(l=>{const want={};
+  l.forEach(i=>{const xs=adj[i]||[];want[i]=xs.length?xs.reduce((a,x)=>a+cy(x),0)/xs.length-hh(i)/2:y[i]});place(l,want)})}
+ const all=Object.keys(y),top=Math.min(...all.map(i=>y[i])),pos={};let h=0;
+ layers.forEach((l,k)=>l.forEach(i=>{pos[i]={x:k*(MW+MGX),y:y[i]-top};h=Math.max(h,pos[i].y+hh(i))}));
+ return {pos,route,w:nL*(MW+MGX)-MGX,h,waves:new Set(ids.filter(i=>!CLOSED_ST.includes(M.by[i].status)).map(i=>M.lv[i])).size}}
+function edgesFor(r,ids,M){let g='<defs><marker id=ah viewBox="0 0 8 8" refX=7 refY=4 markerWidth=7 markerHeight=7 orient=auto><path d="M0,0 L8,4 L0,8 z" fill="#a7aebd"/></marker><marker id=ahb viewBox="0 0 8 8" refX=7 refY=4 markerWidth=7 markerHeight=7 orient=auto><path d="M0,0 L8,4 L0,8 z" fill="#2f6fec"/></marker></defs>';
+ ids.forEach(id=>M.deps[id].forEach(d=>{const a=r.pos[d],b=r.pos[id];if(!a||!b)return;
+  const pts=[[a.x+MW,a.y+MH/2]];(r.route[d+'>'+id]||[]).forEach(k=>{const p=r.pos[k];pts.push([p.x,p.y+DH/2],[p.x+MW,p.y+DH/2])});pts.push([b.x-2,b.y+MH/2]);
+  let path=`M${pts[0]}`;for(let j=1;j<pts.length;j++){const[x1,y1]=pts[j-1],[x2,y2]=pts[j];
+   if(j%2===0){path+=` L${x2},${y2}`;continue}const dx=Math.max(20,(x2-x1)/2);path+=` C${x1+dx},${y1} ${x2-dx},${y2} ${x2},${y2}`}
+  g+=`<path data-a="${d}" data-b="${id}" class="${CLOSED_ST.includes(M.by[d].status)?'sat':''}" d="${path}" marker-end="url(#ah)"/>`}));return g}
 function renderMap(all,show,wf){const M=buildMap(all,show);MAP=M;
  const match=t=>(!wf||(t.assignee||'agent')===wf)&&tqMatch(t);
  const sig=JSON.stringify([lang,plan,wf,tq,M.nodes.map(t=>[t.id,t.status,t.progress,t.title,t.due_state,t.due,t.owner,t.assignee,t.ready,M.lv[t.id],M.deps[t.id]])]);
@@ -388,7 +420,7 @@ function renderMap(all,show,wf){const M=buildMap(all,show);MAP=M;
   const gs={};ids.forEach(i=>(gs[comp[i]]=gs[comp[i]]||[]).push(i));
   const chains=Object.values(gs).filter(g=>g.length>1).sort((a,b)=>b.length-a.length||+a[0].slice(1)-+b[0].slice(1)),solo=Object.values(gs).filter(g=>g.length===1).flat();
   chains.forEach((g,k)=>{const r=layoutChain(g,M);
-   h+=`<div class=chain><div class=ch>${L('Chuỗi')} ${k+1}<span>${g.length} task · ${r.waves} ${L('đợt')}</span></div><div class=canvas style="width:${r.w}px;height:${r.h}px"><svg class=edges width=${r.w} height=${r.h}>${edgesFor(r.pos,g,M)}</svg>`+
+   h+=`<div class=chain><div class=ch>${L('Chuỗi')} ${k+1}<span>${g.length} task · ${r.waves} ${L('đợt')}</span></div><div class=canvas style="width:${r.w}px;height:${r.h}px"><svg class=edges width=${r.w} height=${r.h}>${edgesFor(r,g,M)}</svg>`+
     g.map(i=>{const t=M.by[i];return mnode(t,!match(t),CLOSED_ST.includes(t.status)?0:M.lv[i],r.pos[i].x,r.pos[i].y)}).join('')+'</div></div>'});
   if(solo.length)h+=`<div class=chain><div class=ch>${L('Việc độc lập')}<span>${solo.length} task · ${L('không phụ thuộc ai, không ai chờ — làm lúc nào cũng được')}</span></div><div class=chips>${solo.map(i=>{const t=M.by[i];return mnode(t,!match(t),CLOSED_ST.includes(t.status)?0:M.lv[i])}).join('')}</div></div>`});
  mapCur=null;$('#mapBox').innerHTML=h;
@@ -489,14 +521,14 @@ function mapHL(id){const box=$('#mapBox');box.querySelectorAll('.mnode.sel').for
  const set=new Set([id,...walk(id,MAP.deps),...walk(id,MAP.down)]);box.classList.add('maphl');
  box.querySelectorAll('.mnode').forEach(n=>{n.classList.toggle('on',set.has(n.dataset.id));n.classList.toggle('me',n.dataset.id===id)});
  box.querySelectorAll('svg.edges path[data-a]').forEach(p=>{const on=set.has(p.dataset.a)&&set.has(p.dataset.b);p.classList.toggle('on',on);p.setAttribute('marker-end',on?'url(#ahb)':'url(#ah)')})}
-function card(t){const cls=(t.status==='todo'&&t.ready?'s-ready':'s-'+t.status)+(t.assignee==='human'?' human':'');
+function card(t){const k=t.status==='todo'?((t.waiting_on||[]).length?'waiting':t.ready?'ready':'todo'):t.status,cls='s-'+k+(t.assignee==='human'?' human':'');
  const tags=[who(t)];if(t.due)tags.push(dueTag(t));if((t.docs||[]).length)tags.push(`<span class=tag title="${esc(L('Tài liệu liên quan'))}: ${esc(t.docs.join(', '))}">📄 ${t.docs.length}</span>`);if(t.parent_id)tags.push(`<span class=tag>⊂ ${t.parent_id}</span>`);if(t.priority==1)tags.push(`<span class="tag warn">${L('ưu tiên')}</span>`);
  if(t.stale)tags.push(`<span class="tag err">${L('im lặng')}</span>`);if(t.status==='cancelled')tags.push(`<span class=tag>${L('huỷ')}</span>`);
  if(t.status==='todo'&&!t.ready&&!(t.waiting_on||[]).length&&t.assignee!=='human')tags.push(`<span class="tag warn">${L('đụng scope')}</span>`);
- const sub=t.status==='in_progress'?`${esc(t.owner||'')} · ${t.updated||''}`:t.waiting_on&&t.waiting_on.length?L('chờ')+' '+t.waiting_on.join(', '):t.blocked_reason?esc(t.blocked_reason).slice(0,90):(t.updated||'');
+ const sub=t.status==='in_progress'?`${esc(t.owner||'')} · ${t.updated||''}`:t.waiting_on&&t.waiting_on.length?t.waiting_on.join(', '):t.blocked_reason?esc(t.blocked_reason).slice(0,90):(t.updated||'');
  TK[t.id]=t;
  return `<div class="card ${cls}" onclick="openT('${t.id}')"><button class=cp onclick="copyTask(event,'${t.id}',this)" title="${esc(L('Copy ID + tiêu đề task'))}" aria-label="Copy">${CPICON}</button><div class=id>${t.id}${t.key?' · '+esc(t.key):''} ${tags.join('')}</div>
- <div class=t>${hl(t.title)}</div><div class=m>${sub}</div>${t.status==='in_progress'?`<div class=bar><i style="width:${t.progress}%"></i></div>`:''}</div>`}
+ <div class=t>${hl(t.title)}</div><div class=m>${stp(k)} ${sub}</div>${t.status==='in_progress'?`<div class=bar><i style="width:${t.progress}%"></i></div>`:''}</div>`}
 async function load(){const r=await fetch('/api/state?done='+($('#showDone').checked||tq?1:0)+(plan?'&plan='+plan:''));const d=await r.json();
  PLANS=d.plans;renderSide();
  const cp=d.plans.find(p=>p.id===plan);
@@ -541,7 +573,7 @@ if(localStorage.getItem('atSideCollapsed'))$('#shell').classList.add('collapsed'
 function setPlan(p){plan=p===plan?'':p;history.replaceState(null,'',plan?'?plan='+plan:'/');refresh()}
 async function openT(id){openTask=id;renderT(id,true)}
 async function renderT(id){const t=await (await fetch('/api/task/'+id)).json();TK[t.id]=t;const P=$('#panel');P.classList.add('open');
- P.innerHTML=`<button class=x onclick="closeP()">×</button><h2>${t.id} · ${stName(t.status)} · ${t.progress}%</h2><h3 style="margin:4px 0">${esc(t.title)}</h3>
+ P.innerHTML=`<button class=x onclick="closeP()">×</button><h2>${t.id}${stp(t.status==='todo'&&(t.waiting_on||[]).length?'waiting':t.status)}${t.progress}%</h2><h3 style="margin:4px 0">${esc(t.title)}</h3>
  <p class=pmeta>${who(t,true)}${t.plan_id?`<span class=tag title="${esc((PLANS.find(p=>p.id===t.plan_id)||{}).title||'')}">${t.plan_id}</span>`:''}${t.parent_id?`<a class=tag onclick="openT('${t.parent_id}')" title="${L('Task cha')}">↑ ${t.parent_id}</a>`:''}${t.priority==1?`<span class="tag warn">${L('Ưu tiên cao')}</span>`:t.priority==3?`<span class=tag>${L('Ưu tiên thấp')}</span>`:''}${t.assignee==='human'?` <span class=muted>${L('việc của Người — agent không tự nhận')}</span>`:''}</p>
  <div class=dueRow><b>🚩 ${L('Dự kiến bắt đầu')}</b><input type=date id=stD value="${t.start?t.start.slice(0,10):''}" onchange="saveStart('${t.id}')">${t.start?`<button onclick="$('#stD').value='';saveStart('${t.id}')">${L('Xoá')}</button>`:''}</div>
  <div class=dueRow><b>📅 ${L('Hạn')}</b><input type=date id=dueD value="${t.due_own?t.due_own.slice(0,10):''}" onchange="saveDue('${t.id}')"><input type=time id=dueT value="${t.due_own&&t.due_own.length>10?t.due_own.slice(11,16):''}" onchange="saveDue('${t.id}')">${t.due_own?`<button onclick="$('#dueD').value='';saveDue('${t.id}')">${L('Xoá hạn')}</button>`:''}${dueTag(t)}${t.due&&t.due_from?`<span class=muted>${L('theo')} ${t.due_from}</span>`:''}</div>
@@ -603,6 +635,7 @@ const ST=[['done','Xong','#0aac23'],['in_progress','Đang chạy','#257de0'],['r
  ['paused','Tạm dừng','#f18a59'],['failed','Lỗi','#dc3c3d'],['blocked','Bị chặn','#fbb315'],['waiting','Chờ phụ thuộc','#c4cad6']];
 const STN={todo:'Chờ làm',cancelled:'Huỷ',...Object.fromEntries(ST.map(([k,n])=>[k,n]))};
 const stName=s=>L(STN[s]||s);
+const stp=k=>`<span class="stp s-${k}">${esc(stName(k))}</span>`; // nhãn trạng thái có chấm màu
 let tab=new URLSearchParams(location.search).get('tab')||localStorage.getItem('ahTab')||'ov';
 function setTab(t){if(!['ov','board','log'].includes(t))t='ov';tab=t;localStorage.setItem('ahTab',t);
  $('#ovView').style.display=t==='ov'?'block':'none';$('#boardView').style.display=t==='board'?'grid':'none';
