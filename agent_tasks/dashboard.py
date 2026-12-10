@@ -14,12 +14,13 @@ from agent_tasks import core  # noqa: E402
 HTML = (Path(__file__).resolve().parent / "dashboard.html").read_text(encoding="utf-8")
 
 
-def state(plan: str | None) -> dict:
+def state(plan: str | None, show_done: bool = False) -> dict:
     con = core.connect()
     try:
         plans = core.list_plans(con, include_closed=True)
+        # xem tất cả: task của các plan đang mở; task xong/huỷ chỉ gửi khi tick "hiện task xong"
         tasks = core.list_tasks(con, plan) if plan else core.list_tasks(
-            con, status=["todo", "in_progress", "paused", "blocked", "failed"])
+            con, status=list(core.OPEN) + (list(core.CLOSED) if show_done else []), active_only=True)
         rep = core.report(con, plan)
         nxt = {t["id"] for t in core.ready_tasks(con, plan, limit=50, include_human=True)["parallel_batch"]}
         for t in tasks:
@@ -63,7 +64,7 @@ class H(BaseHTTPRequestHandler):
                 finally:
                     con.close()
             if u.path == "/api/state":
-                return self._send(200, state(q.get("plan") or None))
+                return self._send(200, state(q.get("plan") or None, q.get("done") == "1"))
             m = re.fullmatch(r"/api/task/(T?\d+)", u.path)
             if m:
                 con = core.connect()

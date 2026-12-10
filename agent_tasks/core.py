@@ -687,8 +687,11 @@ def get_task(con, task_id) -> dict:
     return task_dict(con, _task_row(con, tid(task_id)), detail=True)
 
 
-def list_tasks(con, plan_id=None, status=None, repo=None, owner=None) -> list[dict]:
+def list_tasks(con, plan_id=None, status=None, repo=None, owner=None, active_only=False) -> list[dict]:
+    """active_only: chỉ task thuộc plan đang mở (bỏ plan đã đóng)."""
     q, a = "SELECT * FROM tasks WHERE 1=1", []
+    if active_only:
+        q += " AND plan_id IN (SELECT id FROM plans WHERE status='active')"
     if plan_id:
         q += " AND plan_id=?"
         a.append(pid(plan_id))
@@ -809,7 +812,7 @@ def set_plan_status(con, plan_id, status) -> dict:
 
 def report(con, plan_id=None) -> dict:
     """Báo cáo cho người điều phối: số lượng, đang chạy (kèm stale), bị chặn, lỗi, sẵn sàng tiếp theo."""
-    tasks = list_tasks(con, plan_id)
+    tasks = list_tasks(con, plan_id, active_only=not plan_id)  # xem tất cả: bỏ plan đã đóng, khớp tab Tổng quan
     leaves = [t for t in tasks if not t["has_children"]]
     cnt: dict[str, int] = {}
     for t in leaves:

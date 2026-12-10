@@ -83,6 +83,10 @@ aside h2,.panel h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;
 .who{display:inline-flex;align-items:center;gap:3px;padding:0 6px;border-radius:9px;font-size:10.5px;font-weight:600;margin-right:3px;white-space:nowrap}
 .who.human{background:#ffedd5;color:#9a4b00}.who.agent{background:#ede7fb;color:#5b34a8}
 .card.human{background:#fffaf3}
+.tq{position:relative;display:flex;align-items:center}.tq input{width:230px;padding:4px 26px 4px 8px;border:1px solid var(--line);border-radius:6px}
+.tq input:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+.tq .clr{position:absolute;right:4px;border:0;background:none;color:var(--mut);cursor:pointer;font-size:14px;padding:0 4px;display:none}
+.tq.has .clr{display:block}.card mark{background:#fff1a8;color:inherit;border-radius:2px;padding:0 1px}
 /* Cột trái: danh sách plan gom theo project */
 .shell{display:grid;grid-template-columns:268px minmax(0,1fr)}.shell.collapsed{grid-template-columns:34px minmax(0,1fr)}
 #side{position:sticky;top:47px;height:calc(100vh - 47px);overflow:auto;background:#fff;border-right:1px solid var(--line);padding:10px}
@@ -118,6 +122,7 @@ ul.al{list-style:none;padding:0;margin:0}.al>li{border:1px solid var(--line);bor
 <header>
   <h1>Agent Tasks</h1>
   <div class="tabs"><button id="tabOv" onclick="setTab('ov')" data-i18n>Tổng quan</button><button id="tabBoard" onclick="setTab('board')" data-i18n>Bảng task</button><button id="tabLog" onclick="setTab('log')" data-i18n>Nhật ký</button></div>
+  <div class="tq" id="tqBox"><input id="tq" data-i18n-ph placeholder="Tìm task… ( / )" autocomplete="off"><button class="clr" onclick="clearTq()" title="Xoá">×</button></div>
   <select id="who" title="Người làm"><option value="" data-i18n>Mọi người làm</option><option value="human" data-i18n>👤 Người</option><option value="agent" data-i18n>🤖 AI Agent</option></select>
   <label class="muted" id="showDoneL"><input type="checkbox" id="showDone"> <span data-i18n>hiện task xong</span></label>
   <div class="kpis" id="kpis"></div>
@@ -207,7 +212,7 @@ const EN={'Tổng quan':'Overview','Bảng task':'Task board','Nhật ký':'Log'
  'Tài liệu liên quan':'Related documents','Nguồn plan':'Plan source','tài liệu':'docs',
  'Giao cho Người':'Assign to human','Giao cho AI Agent':'Assign to AI agent','Ai làm':'Done by',
  'việc của Người — agent không tự nhận':'human task — agents will not pick it up',
- 'Tìm plan…':'Search plans…','Đang mở':'Open','Tất cả task đang mở':'All open tasks','Không có plan khớp':'No matching plans',
+ 'Tìm plan…':'Search plans…','Tìm task… ( / )':'Search tasks… ( / )','Xoá':'Clear','Không có task khớp':'No matching tasks','Đang mở':'Open','Tất cả task đang mở':'All open tasks','Không có plan khớp':'No matching plans',
  'Đã đóng':'Closed','đã đóng':'closed','Thu gọn':'Collapse','Mở danh sách plan':'Show plan list','ok':'ok',
  'Cái gì?':'What?','Tại sao?':'Why?','Cần làm gì?':'To do?','Đã xử lý':'Resolved','Ẩn':'Hide',
  'Đánh dấu đã xử lý / hết hiệu lực':'Mark resolved / no longer relevant','Ẩn đến khi có diễn biến mới':'Hide until something changes',
@@ -236,6 +241,12 @@ function docLink(d,root){const s=(d||'').trim();if(/^https?:\/\//i.test(s))retur
  if(!abs||abs.startsWith('~'))return `<code>${esc(s)}</code>`;
  const u='vscode://file/'+abs.replace(/\\/g,'/').replace(/^\/+/,'').split('/').map(encodeURIComponent).join('/').replace(/^([A-Za-z])%3A/,'$1:');
  return `<a href="${esc(u)}" title="${esc(L('Mở trong VS Code'))}: ${esc(abs)}">${esc(s)}</a>`}
+/* Tìm task: mọi từ gõ vào đều phải khớp (mã, key, tiêu đề, người làm, scope, tài liệu, lý do chặn) */
+let tq='';
+const tqHay=t=>[t.id,t.key,t.title,t.owner,t.parent_id,t.plan_id,t.blocked_reason,...(t.scope||[]),...(t.docs||[]),t.assignee==='human'?'người human':'ai agent'].join(' ').toLowerCase();
+function tqMatch(t){if(!tq)return true;const h=tqHay(t);return tq.split(/\s+/).every(w=>h.includes(w))}
+function hl(s){s=esc(s);if(!tq)return s;tq.split(/\s+/).filter(w=>w.length>1).forEach(w=>{const re=new RegExp('('+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')(?![^<]*>)','gi');s=s.replace(re,'<mark>$1</mark>')});return s}
+function clearTq(){tq='';$('#tq').value='';$('#tqBox').classList.remove('has');load()}
 function card(t){const cls=(t.status==='todo'&&t.ready?'s-ready':'s-'+t.status)+(t.assignee==='human'?' human':'');
  const tags=[who(t)];if((t.docs||[]).length)tags.push(`<span class=tag title="${esc(L('Tài liệu liên quan'))}: ${esc(t.docs.join(', '))}">📄 ${t.docs.length}</span>`);if(t.parent_id)tags.push(`<span class=tag>⊂ ${t.parent_id}</span>`);if(t.priority==1)tags.push(`<span class="tag warn">${L('ưu tiên')}</span>`);
  if(t.stale)tags.push(`<span class="tag err">${L('im lặng')}</span>`);if(t.status==='cancelled')tags.push(`<span class=tag>${L('huỷ')}</span>`);
@@ -243,14 +254,14 @@ function card(t){const cls=(t.status==='todo'&&t.ready?'s-ready':'s-'+t.status)+
  const sub=t.status==='in_progress'?`${esc(t.owner||'')} · ${t.updated||''}`:t.waiting_on&&t.waiting_on.length?L('chờ')+' '+t.waiting_on.join(', '):t.blocked_reason?esc(t.blocked_reason).slice(0,90):(t.updated||'');
  TK[t.id]=t;
  return `<div class="card ${cls}" onclick="openT('${t.id}')"><button class=cp onclick="copyTask(event,'${t.id}',this)" title="${esc(L('Copy ID + tiêu đề task'))}" aria-label="Copy">${CPICON}</button><div class=id>${t.id}${t.key?' · '+esc(t.key):''} ${tags.join('')}</div>
- <div class=t>${esc(t.title)}</div><div class=m>${sub}</div>${t.status==='in_progress'?`<div class=bar><i style="width:${t.progress}%"></i></div>`:''}</div>`}
-async function load(){const r=await fetch('/api/state'+(plan?'?plan='+plan:''));const d=await r.json();
+ <div class=t>${hl(t.title)}</div><div class=m>${sub}</div>${t.status==='in_progress'?`<div class=bar><i style="width:${t.progress}%"></i></div>`:''}</div>`}
+async function load(){const r=await fetch('/api/state?done='+($('#showDone').checked||tq?1:0)+(plan?'&plan='+plan:''));const d=await r.json();
  PLANS=d.plans;renderSide();
  const cp=d.plans.find(p=>p.id===plan);
  $('#phead').innerHTML=cp?`<b>${cp.id} ${esc(cp.title)}</b><span class=muted>${esc(cp.repo||'')} · ${cp.counts.done||0}/${cp.total} ${L('xong')}${cp.status!=='active'?' · '+L('đã đóng'):''}</span>`:`<b>${L('Tất cả task đang mở')}</b>`;
  const R=d.report,c=R.counts;$('#kpis').innerHTML=`<span><b>${R.total}</b> ${L('task')}</span><span><b>${c.in_progress||0}</b> ${L('chạy')}</span><span><b>${(c.blocked||0)+(c.failed||0)}</b> ${L('chặn/lỗi')}</span><span><b>${R.pct_done}%</b> ${L('xong')}</span>`;
  $('#wavesBox').innerHTML=R.waves&&R.waves.length?`<span class=muted>${L('Đợt song song còn lại:')} </span>`+'<span class=waves>'+R.waves.map((w,i)=>`<span class=wave>#${i+1}: ${w.join(' ')}</span>`).join('')+'</span>':'';
- const show=$('#showDone').checked,wf=$('#who').value,leaves=d.tasks.filter(t=>!t.has_children&&(show||!['done','cancelled'].includes(t.status))&&(!wf||(t.assignee||'agent')===wf));
+ const show=$('#showDone').checked||!!tq,wf=$('#who').value,leaves=d.tasks.filter(t=>!t.has_children&&(show||!['done','cancelled'].includes(t.status))&&(!wf||(t.assignee||'agent')===wf)&&tqMatch(t));
  $('#board').innerHTML=COLS.map(([k,n])=>{const ts=leaves.filter(t=>colOf(t)===k);return `<div class=col><h3>${L(n)}<span>${ts.length}</span></h3>${ts.map(card).join('')}</div>`}).join('');
  $('#att').innerHTML=(R.attention.length?alHtml(R.attention):`<li class=muted style="border:0;padding:0">${L('Không có')}</li>`)+(R.next_parallel_batch.length?`<li class=nx><div class=h><span class="tag blue">${L('Agent giao tiếp được ngay')}</span></div>${esc(R.next_parallel_batch.join('; '))}</li>`:'');
  $('#humanTodo').innerHTML=(R.human_ready||[]).length?R.human_ready.map(a=>`<li>${esc(a)}</li>`).join(''):`<li class=muted>${L('Không có việc nào đang chờ Người')}</li>`;
@@ -348,7 +359,7 @@ const stName=s=>L(STN[s]||s);
 let tab=new URLSearchParams(location.search).get('tab')||localStorage.getItem('ahTab')||'ov';
 function setTab(t){if(!['ov','board','log'].includes(t))t='ov';tab=t;localStorage.setItem('ahTab',t);
  $('#ovView').style.display=t==='ov'?'block':'none';$('#boardView').style.display=t==='board'?'grid':'none';
- $('#logView').style.display=t==='log'?'block':'none';$('#showDoneL').style.display=$('#who').style.display=t==='board'?'':'none';
+ $('#logView').style.display=t==='log'?'block':'none';$('#showDoneL').style.display=$('#who').style.display=$('#tqBox').style.display=t==='board'?'':'none';
  $('#tabOv').classList.toggle('on',t==='ov');$('#tabBoard').classList.toggle('on',t==='board');$('#tabLog').classList.toggle('on',t==='log');refresh()}
 /* ───────── Nhật ký ───────── */
 const KIND={created:'tạo',started:'bắt đầu',progress:'tiến độ',milestone:'mốc',done:'xong',failed:'lỗi',blocked:'bị chặn',
@@ -454,7 +465,10 @@ async function loadOverview(){const d=await (await fetch('/api/overview'+(plan?'
  const own=Object.entries(d.owners);$('#ownSub').textContent=own.length?L('Theo người làm:')+' '+own.map(([o,n])=>`${o} ${n}`).join(' · '):L('Không có task đang chạy');
  $('#ovLong').innerHTML=d.longest_running.length?`<table class=ovt><tr><th>${L('Task')}</th><th>${L('Người làm')}</th><th>${L('Đã chạy')}</th><th>${L('Im lặng')}</th><th>%</th></tr>`+d.longest_running.map(t=>`<tr style="cursor:pointer" onclick="setTab('board');openT('${t.id}')"><td><b>${t.id}</b> ${esc(t.title)}</td><td>${who(t)}${esc(t.owner||'-')}</td><td class=n>${t.hours} ${L('giờ')}</td><td class=n>${t.silent_min>=90?(t.silent_min/60).toFixed(1)+' '+L('giờ'):t.silent_min+' '+L('phút')}</td><td class=n>${t.progress}</td></tr>`).join('')+'</table>':'<div class=empty>—</div>'}
 async function refresh(){await load();if(tab==='ov')await loadOverview();else if(tab==='log')await loadLog()}
-$('#showDone').onchange=load;$('#who').onchange=load;applyLang();setTab(tab);setInterval(refresh,5000);
+$('#showDone').onchange=load;
+$('#tq').oninput=e=>{tq=e.target.value.trim().toLowerCase();$('#tqBox').classList.toggle('has',!!tq);load()};
+$('#tq').onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();clearTq();e.target.blur()}};
+document.addEventListener('keydown',e=>{if(e.key==='/'&&!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)){e.preventDefault();if(tab!=='board')setTab('board');$('#tq').focus()}});$('#who').onchange=load;applyLang();setTab(tab);setInterval(refresh,5000);
 </script>
 </body>
 </html>
