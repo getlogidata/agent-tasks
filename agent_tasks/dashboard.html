@@ -117,7 +117,8 @@ aside .arail .n{writing-mode:horizontal-tb;background:#fde3e3;color:#a12d2d;bord
 .ahead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}.ahead h2{margin:0}
 .bhead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
 /* Sơ đồ phụ thuộc */
-#mapBox{display:none;overflow:auto;max-height:calc(100vh - 110px);background:#f6f7f9;border-radius:8px}
+#mapBox{display:none;overflow:auto;max-height:calc(100vh - 110px);background:#f6f7f9;border-radius:8px;cursor:grab}
+#mapBox.panning{cursor:grabbing;user-select:none}
 .chain{background:#eef0f4;border-radius:10px;padding:10px 12px 12px;margin:0 0 12px;width:max-content;min-width:100%}
 .chain .ch{font-weight:650;margin-bottom:8px;display:flex;gap:10px;align-items:baseline;position:sticky;left:12px;width:max-content}
 .chain .ch span{color:var(--mut);font-weight:400;font-size:12px}
@@ -363,6 +364,17 @@ function mapClick(e,id){e.stopPropagation();mapSel=mapSel===id&&$('#panel').clas
  if(n){const r=n.getBoundingClientRect(),b=box.getBoundingClientRect(),pw=innerWidth>900?480:0,vis=Math.min(b.right,innerWidth-pw)-b.left;
   box.scrollBy({left:r.left+r.width/2-(b.left+vis/2),top:r.top+r.height/2-(b.top+b.height/2),behavior:'smooth'})}}
 $('#mapBox').addEventListener('click',e=>{if(!e.target.closest('.mnode')&&mapSel){mapSel=null;mapHL(null)}});
+// Kéo khoảng trống để di chuyển khung nhìn (pan); kéo thật (>4px) thì nuốt cú click sau đó để không bỏ chọn / đóng panel
+(()=>{const box=$('#mapBox');let st=null,moved=false;
+ box.addEventListener('pointerdown',e=>{if(e.button!==0||e.target.closest('.mnode,a,button,input'))return;
+  const r=box.getBoundingClientRect();if(e.clientX-r.left>=box.clientWidth||e.clientY-r.top>=box.clientHeight)return; // bấm vào thanh cuộn
+  st={x:e.clientX,y:e.clientY,l:box.scrollLeft,t:box.scrollTop,id:e.pointerId};moved=false});
+ box.addEventListener('pointermove',e=>{if(!st||e.pointerId!==st.id)return;const dx=e.clientX-st.x,dy=e.clientY-st.y;
+  if(!moved&&Math.abs(dx)+Math.abs(dy)<5)return;if(!moved){moved=true;box.classList.add('panning');box.setPointerCapture(st.id)}
+  box.scrollLeft=st.l-dx;box.scrollTop=st.t-dy;e.preventDefault()});
+ const end=e=>{if(!st||e.pointerId!==st.id)return;st=null;box.classList.remove('panning');setTimeout(()=>moved=false)};
+ box.addEventListener('pointerup',end);box.addEventListener('pointercancel',end);
+ window.addEventListener('click',e=>{if(moved){moved=false;e.stopPropagation();e.preventDefault()}},true)})();
 function mapHL(id){const box=$('#mapBox');box.querySelectorAll('.mnode.sel').forEach(x=>x.classList.remove('sel'));
  if(mapSel){const s=box.querySelector(`.mnode[data-id="${mapSel}"]`);if(s)s.classList.add('sel')}
  if(!id||!MAP){box.classList.remove('maphl');box.querySelectorAll('.on,.me').forEach(x=>x.classList.remove('on','me'));
