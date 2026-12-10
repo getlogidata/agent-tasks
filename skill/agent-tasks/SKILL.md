@@ -18,6 +18,11 @@ tên thư mục gốc của repo (gốc git), cũng là giá trị mặc định
    - `scope` = file/thư mục sẽ sửa. Hai task trùng scope không chạy cùng lúc (tool tự tránh).
    - Task lớn → task cha + task con (`parent`). Phụ thuộc của task cha áp cho mọi task con.
    - `priority` 1 = đường găng / chặn người khác.
+   - `assignee`: `"agent"` (mặc định, 🤖 AI Agent làm) hoặc `"human"` (👤 Người làm — việc agent không tự làm được:
+     duyệt, đăng nhập/cấp quyền, quyết định, thao tác tay trên giao diện…). Agent không nhận task `human`
+     (`task_next` bỏ qua, `task_start` từ chối); khi Người làm xong, họ đánh dấu xong trên dashboard.
+   - `docs` = tài liệu sinh ra task hoặc liên đới (spec, plan, research, issue, link) để rà soát lại khi cần —
+     đường dẫn tương đối theo gốc repo hoặc URL. `source` của plan tự hiện kèm, không cần lặp lại.
 3. `plan_create(title, source=<đường dẫn tài liệu>, repo, tasks=[...])` một lần.
 4. Báo user ngắn: số task, các đợt song song (`waves`), đợt đầu nên giao.
 
@@ -32,6 +37,9 @@ task_finish(T, status, summary, outputs)
 
 - `summary` phải có: làm gì, bằng chứng (test/số liệu), việc còn lại / bước tiếp.
 - `done` chỉ khi đạt acceptance. Chưa đạt ⇒ `failed` (lỗi) / `blocked` (chờ người khác — ghi chờ ai, câu hỏi gì) / `paused` (dừng giữa chừng).
+- `blocked`/`failed` ⇒ thêm `why` (tại sao — 1 câu, người không đọc code vẫn hiểu) và `action` (cần làm gì / phương án
+  cần chốt A·B) → hiện ở mục **Cần chú ý** theo khung Cái gì? · Tại sao? · Cần làm gì?. Mục tự đóng khi task đổi trạng thái.
+- Cần user quyết mà không chặn task ⇒ `alert_raise(what, why, action, task_id)`; đã chốt/hết hiệu lực ⇒ `alert_resolve(id, resolution)`.
 - Phát hiện ảnh hưởng task khác ⇒ `task_note` vào task đó, hoặc `task_add`/`task_update` (thêm phụ thuộc).
 - Hook Stop chặn kết thúc lượt nếu task bạn giữ còn `in_progress` mà lượt này chưa cập nhật.
 

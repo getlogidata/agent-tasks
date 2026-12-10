@@ -55,7 +55,10 @@ def plan_create(title: str, tasks: list[dict], goal: str | None = None, source: 
                 repo: str | None = None, agent: str = "main") -> dict:
     """Tạo plan + toàn bộ task một lần (nguyên tử).
     tasks: [{key, title, description?, acceptance?, parent?(key), depends_on?[key|"T12"], scope?[path],
-    priority?(1 cao|2|3 thấp), repo?}]. source = đường dẫn file research/plan gốc.
+    priority?(1 cao|2|3 thấp), repo?, assignee?("agent" mặc định | "human"), docs?[path|url]}].
+    assignee = ai làm: "agent" (AI Agent) hoặc "human" (Người — việc agent không tự làm được: duyệt, đăng nhập,
+    cấp quyền, quyết định, thao tác tay…). docs = tài liệu sinh ra task / liên quan để rà soát (spec, plan,
+    research, issue, link). source = đường dẫn file research/plan gốc.
     Trả về map key→id, các đợt song song (waves) và đợt sẵn sàng đầu tiên."""
     return _run(core.create_plan, title, goal, source, repo or _cur_project(), tasks, agent)
 
@@ -70,11 +73,13 @@ def task_add(plan_id: str, tasks: list[dict], agent: str = "main") -> dict:
 def task_update(task_id: str, title: str | None = None, description: str | None = None,
                 acceptance: str | None = None, priority: int | None = None, scope: list[str] | None = None,
                 parent: str | None = None, add_depends_on: list[str] | None = None,
-                remove_depends_on: list[str] | None = None, agent: str = "main") -> dict:
-    """Sửa nội dung/phụ thuộc/scope của task (không đổi trạng thái thực thi)."""
+                remove_depends_on: list[str] | None = None, assignee: str | None = None,
+                docs: list[str] | None = None, add_docs: list[str] | None = None, agent: str = "main") -> dict:
+    """Sửa nội dung/phụ thuộc/scope của task (không đổi trạng thái thực thi).
+    assignee: "agent" | "human". docs: thay toàn bộ danh sách tài liệu liên quan; add_docs: thêm vào."""
     return _run(core.update_task, task_id, agent, title=title, description=description, acceptance=acceptance,
                 priority=priority, scope=scope, parent=parent, add_depends_on=add_depends_on,
-                remove_depends_on=remove_depends_on)
+                remove_depends_on=remove_depends_on, assignee=assignee, docs=docs, add_docs=add_docs)
 
 
 @mcp.tool()
@@ -105,7 +110,7 @@ def task_get(task_id: str) -> dict:
 @mcp.tool()
 def task_next(plan_id: str | None = None, limit: int = 5, repo: str | None = None) -> dict:
     """Task sẵn sàng làm ngay. parallel_batch = các task chạy song song được (không đụng scope nhau
-    và không đụng task đang chạy)."""
+    và không đụng task đang chạy). Không gồm task của Người (assignee=human)."""
     return _run(core.ready_tasks, plan_id, limit, repo)
 
 
@@ -124,10 +129,12 @@ def task_progress(task_id: str, message: str, percent: int | None = None, milest
 
 @mcp.tool()
 def task_finish(task_id: str, status: str, summary: str, outputs: list[str] | None = None,
-                agent: str | None = None) -> dict:
+                why: str | None = None, action: str | None = None, agent: str | None = None) -> dict:
     """Kết thúc lượt làm. status: done | failed | blocked | paused. summary bắt buộc (kết quả, bằng chứng,
-    lý do chặn, bước tiếp theo). outputs: file/commit/MR/link. Trả về các task vừa được mở khoá."""
-    return _run(core.finish_task, task_id, status, summary, outputs, agent)
+    lý do chặn, bước tiếp theo). outputs: file/commit/MR/link. Trả về các task vừa được mở khoá.
+    Khi blocked/failed: NÊN có why (tại sao — 1 câu, người không đọc code vẫn hiểu) và action (cần làm gì /
+    phương án cần chốt, ngắn gọn) → hiện ở mục Cần chú ý của dashboard; tự đóng khi task đổi trạng thái."""
+    return _run(core.finish_task, task_id, status, summary, outputs, agent, None, why, action)
 
 
 @mcp.tool()
@@ -143,8 +150,25 @@ def task_note(task_id: str, message: str, agent: str = "main") -> dict:
 
 
 @mcp.tool()
+def alert_raise(what: str, why: str, action: str, task_id: str | None = None, plan_id: str | None = None,
+                agent: str = "main") -> dict:
+    """Đưa 1 mục lên 'Cần chú ý' cho người điều phối — việc cần user quyết/làm mà không chặn hẳn task.
+    Viết thật ngắn, dễ hiểu: what = cái gì (vấn đề), why = tại sao phải làm, action = cần làm gì / các phương án
+    cần chốt (A/B…). Tự đóng khi task xong/huỷ; đóng sớm bằng alert_resolve."""
+    return _run(core.raise_alert, what, why, action, task_id, plan_id, agent)
+
+
+@mcp.tool()
+def alert_resolve(alert_id: str, resolution: str | None = None, agent: str = "main") -> dict:
+    """Đóng mục Cần chú ý đã xử lý xong hoặc hết hiệu lực. alert_id lấy từ report().attention[].id
+    ('A12' hoặc 'auto:...'); resolution = đã chốt/làm gì."""
+    return _run(core.resolve_alert, alert_id, resolution, agent)
+
+
+@mcp.tool()
 def report(plan_id: str | None = None) -> dict:
-    """Báo cáo điều phối: tổng số, %, đang chạy (stale), cần chú ý (blocked/failed/paused), đợt song song tiếp."""
+    """Báo cáo điều phối: tổng số, %, đang chạy (stale), cần chú ý (mỗi mục what/why/action, id để
+    alert_resolve), đợt song song tiếp."""
     return _run(core.report, plan_id)
 
 

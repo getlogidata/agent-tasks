@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 import webbrowser
+import zlib
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
@@ -23,6 +24,17 @@ TZ = timezone(timedelta(hours=7))
 STATUSES = ("todo", "in_progress", "paused", "blocked", "done", "failed", "cancelled")
 OPEN = ("todo", "in_progress", "paused", "blocked", "failed")
 CLOSED = ("done", "cancelled")
+ASSIGNEES = ("agent", "human")  # ai làm task: AI Agent (mặc định) hay Người
+
+
+def norm_assignee(v) -> str:
+    """Nhận 'agent' | 'ai' | 'bot' | 'human' | 'người' | 'nguoi' | 'user' (không phân biệt hoa thường)."""
+    s = str(v or "agent").strip().lower()
+    if s in ("agent", "ai", "ai agent", "bot", "claude", "codex"):
+        return "agent"
+    if s in ("human", "người", "nguoi", "user", "person", "manual"):
+        return "human"
+    raise TaskError(f"assignee phải là 'agent' (AI Agent) hoặc 'human' (Người), nhận {v!r}")
 
 
 def load_config() -> dict:
@@ -191,7 +203,7 @@ CREATE TABLE IF NOT EXISTS tasks(
   key TEXT, title TEXT NOT NULL, description TEXT, acceptance TEXT, repo TEXT,
   scope TEXT DEFAULT '[]', priority INTEGER DEFAULT 2, status TEXT NOT NULL DEFAULT 'todo',
   progress INTEGER DEFAULT 0, owner TEXT, session_id TEXT, blocked_reason TEXT,
-  summary TEXT, outputs TEXT DEFAULT '[]',
+  summary TEXT, outputs TEXT DEFAULT '[]', assignee TEXT DEFAULT 'agent', docs TEXT DEFAULT '[]',
   created_at REAL, started_at REAL, updated_at REAL, finished_at REAL, last_event_at REAL);
 CREATE TABLE IF NOT EXISTS deps(
   task_id INTEGER NOT NULL REFERENCES tasks(id), depends_on INTEGER NOT NULL REFERENCES tasks(id),
@@ -202,6 +214,11 @@ CREATE TABLE IF NOT EXISTS events(
 CREATE TABLE IF NOT EXISTS sessions(
   session_id TEXT PRIMARY KEY, cwd TEXT, repo TEXT, started_at REAL, last_seen REAL,
   turn_started_at REAL, edited_at REAL, status TEXT DEFAULT 'active');
+CREATE TABLE IF NOT EXISTS alerts(
+  id INTEGER PRIMARY KEY, task_id INTEGER, plan_id INTEGER, kind TEXT NOT NULL DEFAULT 'custom', akey TEXT,
+  what TEXT, why TEXT, action TEXT, actor TEXT, created_at REAL,
+  resolved_at REAL, resolved_by TEXT, resolution TEXT);
+CREATE INDEX IF NOT EXISTS ix_alerts_open ON alerts(resolved_at, task_id);
 CREATE INDEX IF NOT EXISTS ix_tasks_plan ON tasks(plan_id, status);
 CREATE INDEX IF NOT EXISTS ix_events_task ON events(task_id, ts);
 """
@@ -228,6 +245,13 @@ def connect(path: str | None = None) -> sqlite3.Connection:
     con.execute("PRAGMA busy_timeout=10000")
     con.execute("PRAGMA foreign_keys=ON")
     con.executescript(SCHEMA)
+    cols = {r[1] for r in con.execute("PRAGMA table_info(tasks)")}
+    for col, ddl in (("assignee", "TEXT DEFAULT 'agent'"), ("docs", "TEXT DEFAULT '[]'")):  # nâng cấp DB cũ
+        if col not in cols:
+            try:
+                con.execute(f"ALTER TABLE tasks ADD COLUMN {col} {ddl}")
+            except sqlite3.OperationalError:  # phiên khác vừa thêm cùng lúc
+                pass
     return con
 
 
@@ -310,6 +334,19 @@ def _add_dep(con, task_id, dep_id):
     con.execute("INSERT OR IGNORE INTO deps VALUES(?,?)", (task_id, dep_id))
 
 
+def _autoresolve(con, task_id, new_status, actor=None):
+    """Mục cần chú ý hết hiệu lực khi task đổi trạng thái: xong/huỷ → đóng hết; rời blocked/failed/paused →
+    đóng mục của trạng thái cũ. Mục 'custom' (cần quyết) chỉ tự đóng khi task xong/huỷ."""
+    ts = now()
+    if new_status in CLOSED:
+        q, a = "task_id=?", (task_id,)
+    else:
+        q, a = "task_id=? AND kind IN ('blocked','failed','paused') AND kind<>?", (task_id, new_status)
+    n = con.execute(f"UPDATE alerts SET resolved_at=?, resolved_by=?, resolution=? WHERE resolved_at IS NULL "
+                    f"AND {q}", (ts, actor or "auto", f"tự đóng: task chuyển {new_status}", *a)).rowcount
+    return n
+
+
 def _children(con, task_id):
     return con.execute("SELECT * FROM tasks WHERE parent_id=?", (task_id,)).fetchall()
 
@@ -377,6 +414,8 @@ def task_dict(con, r: sqlite3.Row, detail=False) -> dict:
     d["plan_id"] = f"P{r['plan_id']}" if r["plan_id"] else None
     d["depends_on"] = [f"T{x}" for x in _deps(con, r["id"])]
     d["scope"] = json.loads(r["scope"] or "[]")
+    d["assignee"] = r["assignee"] or "agent"
+    d["docs"] = json.loads(r["docs"] or "[]")
     d["has_children"] = bool(con.execute("SELECT 1 FROM tasks WHERE parent_id=? LIMIT 1", (r["id"],)).fetchone())
     d["updated"] = fmt_ts(r["last_event_at"] or r["updated_at"])
     if r["status"] in ("todo", "paused"):
@@ -389,6 +428,9 @@ def task_dict(con, r: sqlite3.Row, detail=False) -> dict:
                  outputs=json.loads(r["outputs"] or "[]"), session_id=r["session_id"],
                  created=fmt_ts(r["created_at"]), started=fmt_ts(r["started_at"]),
                  finished=fmt_ts(r["finished_at"]))
+        p = con.execute("SELECT source FROM plans WHERE id=?", (r["plan_id"],)).fetchone() if r["plan_id"] else None
+        d["plan_source"] = p["source"] if p else None
+        d["repo_path"] = _repo_path(con, r["repo"])
         d["dependents"] = [f"T{x[0]}" for x in con.execute("SELECT task_id FROM deps WHERE depends_on=?", (r["id"],))]
         d["children"] = [task_dict(con, c) for c in _children(con, r["id"])]
         d["events"] = [dict(ts=fmt_ts(e["ts"]), kind=e["kind"], message=e["message"], progress=e["progress"],
@@ -398,10 +440,28 @@ def task_dict(con, r: sqlite3.Row, detail=False) -> dict:
     return d
 
 
+def _repo_path(con, repo) -> str | None:
+    """Đường dẫn gốc project (để mở tài liệu dạng đường dẫn tương đối): config trước, rồi cwd phiên gần nhất."""
+    if not repo:
+        return None
+    cfg = load_config()
+    for pr in cfg["projects"]:
+        p = Path(os.path.expanduser(pr["path"]))
+        if (pr.get("name") or p.name) == repo:
+            return str(p)
+    for s in con.execute("SELECT cwd FROM sessions WHERE repo=? AND cwd IS NOT NULL ORDER BY last_seen DESC LIMIT 3",
+                         (repo,)):
+        pr = resolve_project(s["cwd"], cfg)
+        if pr and pr["name"] == repo:
+            return pr["path"]
+    return None
+
+
 # ───────────────────────── plan / task ─────────────────────────
 
 def create_plan(con, title, goal=None, source=None, repo=None, tasks=None, actor=None) -> dict:
-    """tasks: [{key,title,description,acceptance,parent,depends_on:[key|T<id>],scope:[path],priority,repo}]"""
+    """tasks: [{key,title,description,acceptance,parent,depends_on:[key|T<id>],scope:[path],priority,repo,
+    assignee:'agent'|'human', docs:[path|url]}]"""
     tasks = tasks or []
     with tx(con):
         ts = now()
@@ -425,11 +485,12 @@ def _insert_tasks(con, plan_id, tasks, default_repo, actor):
         if not t.get("title"):
             raise TaskError(f"task #{i} thiếu title")
         cur = con.execute(
-            "INSERT INTO tasks(plan_id,key,title,description,acceptance,repo,scope,priority,created_at,updated_at)"
-            " VALUES(?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO tasks(plan_id,key,title,description,acceptance,repo,scope,priority,assignee,docs,"
+            "created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             (plan_id, t.get("key"), t["title"], t.get("description"), t.get("acceptance"),
              t.get("repo") or default_repo, json.dumps(t.get("scope") or [], ensure_ascii=False),
-             int(t.get("priority") or 2), ts, ts))
+             int(t.get("priority") or 2), norm_assignee(t.get("assignee")),
+             json.dumps(t.get("docs") or [], ensure_ascii=False), ts, ts))
         keymap[t.get("key") or f"#{i}"] = cur.lastrowid
         _event(con, cur.lastrowid, plan_id, "created", t["title"], actor=actor)
 
@@ -463,7 +524,7 @@ def add_tasks(con, plan_id, tasks, actor=None) -> dict:
 
 def update_task(con, task_id, actor=None, **f) -> dict:
     """Sửa thông tin (không đổi trạng thái thực thi): title, description, acceptance, priority, scope, parent,
-    add_depends_on, remove_depends_on."""
+    assignee, docs (thay toàn bộ), add_docs, add_depends_on, remove_depends_on."""
     task_id = tid(task_id)
     with tx(con):
         r = _task_row(con, task_id)
@@ -475,6 +536,14 @@ def update_task(con, task_id, actor=None, **f) -> dict:
         if f.get("scope") is not None:
             sets.append("scope=?")
             vals.append(json.dumps(f["scope"], ensure_ascii=False))
+        if f.get("assignee") is not None:
+            sets.append("assignee=?")
+            vals.append(norm_assignee(f["assignee"]))
+        if f.get("docs") is not None or f.get("add_docs"):
+            docs = list(f["docs"]) if f.get("docs") is not None else json.loads(r["docs"] or "[]")
+            docs += [x for x in f.get("add_docs") or [] if x not in docs]
+            sets.append("docs=?")
+            vals.append(json.dumps(docs, ensure_ascii=False))
         if f.get("parent") is not None:
             sets.append("parent_id=?")
             vals.append(tid(f["parent"]) if f["parent"] else None)
@@ -494,6 +563,9 @@ def start_task(con, task_id, actor, session_id=None, force=False) -> dict:
         r = _task_row(con, task_id)
         if _children(con, task_id):
             raise TaskError(f"T{task_id} có task con — hãy start từng task con")
+        if (r["assignee"] or "agent") == "human" and not force:
+            raise TaskError(f"T{task_id} là việc của Người (assignee=human) — agent không nhận. "
+                            "Chọn task khác, hoặc task_update(assignee='agent') nếu user giao lại cho AI")
         if r["status"] == "in_progress" and r["owner"] == actor:
             return {"ok": True, "note": "đã đang làm", "task": task_dict(con, r)}
         if r["status"] == "in_progress" and not force:
@@ -515,6 +587,7 @@ def start_task(con, task_id, actor, session_id=None, force=False) -> dict:
                     "WHERE id=?", (actor, session_id, ts, ts, task_id))
         _event(con, task_id, r["plan_id"], "started", f"bắt đầu bởi {actor}" + (" (force)" if force else ""),
                r["progress"], actor, session_id)
+        _autoresolve(con, task_id, "in_progress", actor)
         _rollup_parent(con, r["parent_id"], actor, session_id)
         return {"ok": True, "task": task_dict(con, _task_row(con, task_id), detail=True)}
 
@@ -536,8 +609,10 @@ def progress_task(con, task_id, message, percent=None, milestone=False, actor=No
     return {"ok": True}
 
 
-def finish_task(con, task_id, status, summary, outputs=None, actor=None, session_id=None) -> dict:
-    """Kết thúc lượt làm: done | failed | blocked | paused."""
+def finish_task(con, task_id, status, summary, outputs=None, actor=None, session_id=None,
+                why=None, action=None) -> dict:
+    """Kết thúc lượt làm: done | failed | blocked | paused.
+    why/action (khi blocked/failed/paused): lý do + việc người điều phối cần làm/chốt → hiện ở mục Cần chú ý."""
     task_id = tid(task_id)
     if status not in ("done", "failed", "blocked", "paused"):
         raise TaskError("status phải là done | failed | blocked | paused")
@@ -558,6 +633,11 @@ def finish_task(con, task_id, status, summary, outputs=None, actor=None, session
              status, ts, ts, task_id))
         _event(con, task_id, r["plan_id"], status, summary, 100 if status == "done" else r["progress"],
                actor or r["owner"], session_id, {"outputs": outputs} if outputs else None)
+        _autoresolve(con, task_id, status, actor)
+        if status != "done" and (why or action):
+            label = {"blocked": "bị chặn", "failed": "làm lỗi", "paused": "tạm dừng giữa chừng"}[status]
+            _raise_alert(con, task_id, r["plan_id"], status, f"{r['title']} — {label}",
+                         why or _short(summary), action, actor or r["owner"])
         _rollup_parent(con, r["parent_id"], actor, session_id)
         unlocked = []
         if status == "done":
@@ -589,6 +669,8 @@ def set_status(con, task_id, status, reason=None, actor=None) -> dict:
                     (status, owner, reason if status == "blocked" else None, ts, status, ts, status, task_id))
         _event(con, task_id, r["plan_id"], "status", f"{r['status']} → {status}" + (f": {reason}" if reason else ""),
                actor=actor)
+        if status != r["status"]:
+            _autoresolve(con, task_id, status, actor)
         _rollup_parent(con, r["parent_id"], actor)
         return task_dict(con, _task_row(con, task_id))
 
@@ -634,10 +716,13 @@ def _scope_overlap(a: list[str], b: list[str]) -> bool:
     return False
 
 
-def ready_tasks(con, plan_id=None, limit=10, repo=None) -> dict:
+def ready_tasks(con, plan_id=None, limit=10, repo=None, include_human=False) -> dict:
     """Task lá sẵn sàng chạy: todo/paused, phụ thuộc xong, cha không bị chặn,
-    scope không đụng task đang chạy. Chọn tham lam thành 1 'đợt song song' không đụng scope nhau."""
+    scope không đụng task đang chạy. Chọn tham lam thành 1 'đợt song song' không đụng scope nhau.
+    Mặc định bỏ task của Người (assignee=human) — agent không nhận; dashboard truyền include_human=True."""
     q, a = "SELECT * FROM tasks WHERE status IN ('todo','paused')", []
+    if not include_human:
+        q += " AND COALESCE(assignee,'agent')<>'human'"
     if plan_id:
         q += " AND plan_id=?"
         a.append(pid(plan_id))
@@ -731,16 +816,9 @@ def report(con, plan_id=None) -> dict:
         cnt[t["status"]] = cnt.get(t["status"], 0) + 1
     waiting = [t for t in leaves if t["status"] in ("todo", "paused") and t.get("waiting_on")]
     nxt = ready_tasks(con, plan_id, limit=10)
-    attention = []
-    for t in leaves:
-        if t["stale"]:
-            attention.append(f"{t['id']} đang chạy nhưng im lặng từ {t['updated']} (owner {t['owner']})")
-        if t["status"] == "blocked":
-            attention.append(f"{t['id']} BLOCKED: {t['blocked_reason']}")
-        if t["status"] == "failed":
-            attention.append(f"{t['id']} FAILED — cần quyết: thử lại / sửa plan / huỷ")
-        if t["status"] == "paused":
-            attention.append(f"{t['id']} PAUSED (phiên trước dừng giữa chừng) — giao lại")
+    attention = attention_items(con, plan_id)
+    human_ready = [f"{t['id']} {t['title']}" for t in leaves if t["assignee"] == "human"
+                   and t["status"] in ("todo", "paused") and not t.get("waiting_on")]
     total = len(leaves)
     return {
         "plan": f"P{pid(plan_id)}" if plan_id else "ALL",
@@ -751,6 +829,7 @@ def report(con, plan_id=None) -> dict:
         "attention": attention,
         "next_parallel_batch": [f"{t['id']} {t['title']}" for t in nxt["parallel_batch"]],
         "waiting_on_deps": len(waiting),
+        "human_ready": human_ready,
         "waves": waves(con, plan_id) if plan_id else None,
     }
 
@@ -766,6 +845,141 @@ def recent_events(con, limit=50, plan_id=None, since_id=0) -> list[dict]:
                  title=e["title"], plan=f"P{e['plan_id']}" if e["plan_id"] else None, kind=e["kind"],
                  message=e["message"], progress=e["progress"], actor=e["actor"])
             for e in con.execute(q, a)]
+
+
+# ───────────────────────── cần chú ý: Cái gì? / Tại sao? / Cần làm gì? ─────────────────────────
+
+def _short(s, n=180) -> str:
+    s = " ".join((s or "").split())
+    return s if len(s) <= n else s[:n - 1] + "…"
+
+
+def _raise_alert(con, task_id, plan_id, kind, what, why, action, actor):
+    ts = now()
+    con.execute("UPDATE alerts SET resolved_at=?, resolved_by=?, resolution='thay bằng mục mới' "
+                "WHERE resolved_at IS NULL AND task_id IS ? AND kind=? AND kind<>'custom'", (ts, actor, task_id, kind))
+    cur = con.execute("INSERT INTO alerts(task_id,plan_id,kind,what,why,action,actor,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                      (task_id, plan_id, kind, what, why, action, actor, ts))
+    _event(con, task_id, plan_id, "alert", _short(what or why, 120), actor=actor)
+    return cur.lastrowid
+
+
+def raise_alert(con, what, why, action, task_id=None, plan_id=None, actor=None) -> dict:
+    """Mục 'cần quyết' do agent/người tạo (vd. cần user chốt phương án). Tự đóng khi task xong/huỷ."""
+    if not (what and why and action):
+        raise TaskError("cần đủ what (cái gì), why (tại sao), action (cần làm gì / phương án cần chốt)")
+    with tx(con):
+        t = _task_row(con, tid(task_id)) if task_id else None
+        aid = _raise_alert(con, t["id"] if t else None, t["plan_id"] if t else (pid(plan_id) if plan_id else None),
+                           "custom", what, why, action, actor)
+    return {"ok": True, "alert_id": f"A{aid}"}
+
+
+def _auto_key(t: dict, r) -> str:
+    """Dấu vân tay của mục tự sinh: đổi khi tình huống đổi → mục đã ẩn sẽ hiện lại nếu có diễn biến mới."""
+    basis = r["last_event_at"] if t["kind"] == "stale" else (r["blocked_reason"] or r["summary"] or "")
+    return f"{t['kind']}:{r['id']}:{zlib.crc32(str(basis).encode()):x}"
+
+
+def attention_items(con, plan_id=None) -> list[dict]:
+    """Danh sách cần chú ý, mỗi mục: what (cái gì) · why (tại sao) · action (cần làm gì).
+    Nguồn: (1) mục do agent/người tạo (bảng alerts, còn mở); (2) mục tự sinh từ trạng thái task —
+    blocked/failed/paused/im lặng. Mục tự sinh tự biến mất khi trạng thái task đổi; ẩn tay bằng resolve_alert."""
+    q, a = ("SELECT al.*, t.title, t.key FROM alerts al LEFT JOIN tasks t ON t.id=al.task_id "
+            "LEFT JOIN plans p ON p.id=al.plan_id WHERE al.resolved_at IS NULL AND al.kind<>'dismiss'"), []
+    if plan_id:
+        q += " AND al.plan_id=?"
+        a.append(pid(plan_id))
+    else:
+        q += " AND (p.status IS NULL OR p.status='active')"
+    out, explicit = [], set()
+    for x in con.execute(q + " ORDER BY al.id DESC", a):
+        explicit.add((x["task_id"], x["kind"]))
+        out.append({"id": f"A{x['id']}", "kind": x["kind"], "task": f"T{x['task_id']}" if x["task_id"] else None,
+                    "plan": f"P{x['plan_id']}" if x["plan_id"] else None, "title": x["title"],
+                    "what": x["what"], "why": x["why"], "action": x["action"],
+                    "since": fmt_ts(x["created_at"]), "by": x["actor"]})
+    dismissed = {r[0] for r in con.execute("SELECT akey FROM alerts WHERE kind='dismiss'")}
+    sq = "SELECT * FROM tasks WHERE status IN ('blocked','failed','paused','in_progress') AND id NOT IN " \
+         "(SELECT DISTINCT parent_id FROM tasks WHERE parent_id IS NOT NULL)"
+    sa: list = []
+    if plan_id:
+        sq += " AND plan_id=?"
+        sa.append(pid(plan_id))
+    else:
+        sq += " AND plan_id IN (SELECT id FROM plans WHERE status='active')"
+    stale = load_config()["stale_minutes"] * 60
+    ts_now = now()
+    for r in con.execute(sq, sa).fetchall():
+        st, tl = r["status"], r["title"]
+        silent = ts_now - (r["last_event_at"] or r["updated_at"] or ts_now)
+        if st == "in_progress" and silent > stale:
+            kind = "stale"
+            what = f"{tl} — đang chạy nhưng im lặng {round(silent / 3600, 1)} giờ"
+            why = f"Phiên giữ task ({r['owner'] or '?'}) có thể đã dừng; task bị khoá, không phiên nào khác nhận được."
+            action = "Xem phiên đó còn chạy không. Đã dừng → bấm 'Trả về hàng chờ' để agent khác nhận."
+        elif st == "blocked":
+            kind = "blocked"
+            what = f"{tl} — bị chặn"
+            why = _short(r["blocked_reason"]) or "Agent không ghi lý do."
+            action = "Gỡ điều kiện chặn (trả lời / cấp quyền / chốt), rồi bấm 'Trả về hàng chờ'. Không cần nữa → 'Huỷ'."
+        elif st == "failed":
+            kind = "failed"
+            what = f"{tl} — làm lỗi"
+            why = _short(r["summary"]) or "Agent không ghi lý do."
+            action = "Chốt 1 hướng: thử lại ('Trả về hàng chờ') · sửa plan/task · 'Huỷ'."
+        elif st == "paused" and (r["assignee"] or "agent") != "human":
+            kind = "paused"
+            what = f"{tl} — tạm dừng giữa chừng"
+            why = _short(r["summary"]) or "Phiên trước dừng khi chưa xong."
+            action = "Không cần làm gì nếu muốn agent nhận lại (task_next sẽ giao). Không làm nữa → 'Huỷ'."
+        else:
+            continue
+        if (r["id"], kind) in explicit:
+            continue
+        t = {"kind": kind}
+        key = _auto_key(t, r)
+        if key in dismissed:
+            continue
+        out.append({"id": "auto:" + key, "kind": kind, "task": f"T{r['id']}", "plan": f"P{r['plan_id']}",
+                    "title": r["title"], "what": what, "why": why, "action": action,
+                    "since": fmt_ts(r["last_event_at"] or r["updated_at"]), "by": "auto"})
+    order = {"custom": 0, "failed": 1, "blocked": 2, "stale": 3, "paused": 4}
+    return sorted(out, key=lambda x: order.get(x["kind"], 9))
+
+
+def resolve_alert(con, alert_id, resolution=None, actor=None) -> dict:
+    """Đóng mục cần chú ý: 'A<id>' (đánh dấu đã xử lý) hoặc 'auto:<key>' (ẩn đến khi tình huống đổi)."""
+    s = str(alert_id).strip()
+    with tx(con):
+        if s.startswith("auto:"):
+            key = s[5:]
+            parts = key.split(":")
+            if len(parts) != 3 or not parts[1].isdigit():
+                raise TaskError(f"alert id không hợp lệ: {alert_id!r}")
+            ts = now()
+            r = con.execute("SELECT plan_id FROM tasks WHERE id=?", (int(parts[1]),)).fetchone()
+            con.execute("INSERT INTO alerts(task_id,plan_id,kind,akey,actor,created_at,resolved_at,resolved_by,resolution)"
+                        " VALUES(?,?,'dismiss',?,?,?,?,?,?)", (int(parts[1]), r["plan_id"] if r else None, key,
+                                                              actor, ts, ts, actor, resolution or "đã ẩn"))
+            # ghi nhật ký nhưng KHÔNG đụng last_event_at (không làm task 'im lặng' trông như vừa hoạt động)
+            con.execute("INSERT INTO events(task_id,plan_id,ts,kind,message,actor) VALUES(?,?,?,?,?,?)",
+                        (int(parts[1]), r["plan_id"] if r else None, ts, "alert_resolved",
+                         f"ẩn mục cần chú ý ({parts[0]})" + (f": {resolution}" if resolution else ""), actor))
+            return {"ok": True}
+        n = s.upper().lstrip("A")
+        if not n.isdigit():
+            raise TaskError(f"alert id không hợp lệ: {alert_id!r}")
+        x = con.execute("SELECT * FROM alerts WHERE id=?", (int(n),)).fetchone()
+        if not x:
+            raise TaskError(f"không có mục A{n}")
+        if x["resolved_at"]:
+            return {"ok": True, "note": "đã đóng từ trước"}
+        con.execute("UPDATE alerts SET resolved_at=?, resolved_by=?, resolution=? WHERE id=?",
+                    (now(), actor, resolution or "đã xử lý", int(n)))
+        _event(con, x["task_id"], x["plan_id"], "alert_resolved",
+               "đã xử lý: " + _short(x["what"], 80) + (f" — {resolution}" if resolution else ""), actor=actor)
+    return {"ok": True}
 
 
 # ───────────────────────── phiên (dùng bởi hook) ─────────────────────────
@@ -895,6 +1109,7 @@ def overview(con, plan_id=None, days=14) -> dict:
 
     running = sorted((r for r in live if r["status"] == "in_progress"), key=lambda r: r["started_at"] or ts_now)
     longest = [{"id": f"T{r['id']}", "title": r["title"], "owner": r["owner"], "progress": r["progress"],
+                "assignee": r["assignee"] or "agent",
                 "hours": round((ts_now - (r["started_at"] or ts_now)) / 3600, 1),
                 "silent_min": round((ts_now - (r["last_event_at"] or ts_now)) / 60)} for r in running[:8]]
     owners: dict[str, int] = {}

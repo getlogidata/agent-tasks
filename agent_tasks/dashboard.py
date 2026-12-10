@@ -21,7 +21,7 @@ def state(plan: str | None) -> dict:
         tasks = core.list_tasks(con, plan) if plan else core.list_tasks(
             con, status=["todo", "in_progress", "paused", "blocked", "failed"])
         rep = core.report(con, plan)
-        nxt = {t["id"] for t in core.ready_tasks(con, plan, limit=50)["parallel_batch"]}
+        nxt = {t["id"] for t in core.ready_tasks(con, plan, limit=50, include_human=True)["parallel_batch"]}
         for t in tasks:
             t["ready"] = t["id"] in nxt
         return {"plans": plans, "tasks": tasks, "report": rep,
@@ -81,7 +81,15 @@ class H(BaseHTTPRequestHandler):
             return self._send(415, {"error": "json only"})
         n = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(n) or b"{}")
-        m = re.fullmatch(r"/api/task/(T?\d+)/(status|note|priority)", urlparse(self.path).path)
+        if urlparse(self.path).path == "/api/alert/resolve":
+            con = core.connect()
+            try:
+                return self._send(200, core.resolve_alert(con, body["id"], body.get("resolution"), actor="dashboard"))
+            except (core.TaskError, KeyError) as e:
+                return self._send(400, {"error": str(e)})
+            finally:
+                con.close()
+        m = re.fullmatch(r"/api/task/(T?\d+)/(status|note|priority|assignee)", urlparse(self.path).path)
         if not m:
             return self._send(404, {"error": "not found"})
         con = core.connect()
@@ -91,6 +99,8 @@ class H(BaseHTTPRequestHandler):
                 r = core.set_status(con, t, body["status"], body.get("reason"), actor="dashboard")
             elif act == "note":
                 r = core.note(con, t, body["message"], actor="dashboard")
+            elif act == "assignee":
+                r = core.update_task(con, t, actor="dashboard", assignee=body["assignee"])
             else:
                 r = core.update_task(con, t, actor="dashboard", priority=int(body["priority"]))
             self._send(200, r)
