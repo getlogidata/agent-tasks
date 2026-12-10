@@ -24,7 +24,11 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:14px;padding:14p
 .bar{height:4px;background:var(--line);border-radius:2px;margin-top:5px;overflow:hidden}.bar i{display:block;height:100%;background:var(--blue)}
 .tag{display:inline-block;padding:0 6px;border-radius:9px;font-size:10.5px;background:#eef0f4;color:var(--mut);margin-right:3px}
 .tag.warn{background:#fff1d6;color:#8a5a00}.tag.err{background:#fde3e3;color:#a12d2d}
-aside section{background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:12px}
+/* Cột phải: dính mép phải, cao bằng cửa sổ, cuộn riêng (như cột plan bên trái) — top/height đặt trong fitBox() */
+main>aside{position:sticky;top:47px;height:calc(100vh - 47px);align-self:start;margin:-14px -16px -14px 0;padding:10px 12px;
+ overflow:auto;overscroll-behavior:contain;background:#fff;border-left:1px solid var(--line);scrollbar-width:thin}
+main.noaside>aside{padding:8px 4px;overflow:hidden}
+aside section{padding:0 0 12px;margin-bottom:12px;border-bottom:1px solid var(--line)}aside section:last-child{border-bottom:0;margin-bottom:0}
 aside h2,.panel h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);margin:0 0 8px}
 .att li{margin-bottom:4px}.att{padding-left:16px;margin:0}
 .ev{border-bottom:1px dashed var(--line);padding:4px 0;font-size:12px}.ev .k{font-weight:600}.ev .ts{color:var(--mut);font-size:11px}
@@ -114,8 +118,8 @@ aside h2,.panel h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;
 .pl .tag{margin:0 0 0 2px}.tag.run{background:#e1ecfd;color:#1d4f9e}
 .sclosed{color:var(--mut);font-size:12px;padding:8px 4px;border-top:1px dashed var(--line);margin-top:8px;cursor:pointer;user-select:none}
 .phead{display:flex;align-items:baseline;gap:10px}.phead b{font-size:14px}
-main.noaside{grid-template-columns:minmax(0,1fr) 34px}main.noaside aside .afull{display:none}main:not(.noaside) aside .arail{display:none}
-aside .arail{display:flex;flex-direction:column;align-items:center;gap:8px;position:sticky;top:61px}
+main.noaside{grid-template-columns:minmax(0,1fr) 18px}main.noaside aside .afull{display:none}main:not(.noaside) aside .arail{display:none}
+aside .arail{display:flex;flex-direction:column;align-items:center;gap:8px}
 aside .arail .cur{writing-mode:vertical-rl;color:var(--mut);font-size:11.5px;white-space:nowrap;cursor:pointer}
 aside .arail .n{writing-mode:horizontal-tb;background:#fde3e3;color:#a12d2d;border-radius:9px;padding:0 5px;font-weight:600;font-size:11px}
 .ahead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}.ahead h2{margin:0}
@@ -328,6 +332,7 @@ function toggleAside(){const off=$('#boardView').classList.toggle('noaside');loc
 if(localStorage.getItem('atAsideOff'))$('#boardView').classList.add('noaside');
 /* Sơ đồ / Gantt: khung cao tới sát đáy cửa sổ (ít task cũng không co lên) → thanh cuộn ngang luôn nằm ở đáy */
 function fitBox(){const hd=document.querySelector('header').offsetHeight,sd=$('#side');sd.style.top=hd+'px';sd.style.height=`calc(100vh - ${hd}px)`; // header cao thật, không ghi cứng
+ const as=document.querySelector('#boardView>aside');as.style.top=hd+'px';as.style.height=`calc(100vh - ${hd}px)`;
  ['#mapBox','#ganttBox'].forEach(q=>{const b=$(q);if(b.style.display!=='block')return;
  const top=b.getBoundingClientRect().top+scrollY,pb=parseFloat(getComputedStyle(b.closest('main')||b).paddingBottom)||0;
  b.style.height=Math.max(240,Math.floor(innerHeight-top-pb))+'px'})}
