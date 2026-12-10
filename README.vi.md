@@ -13,6 +13,8 @@ Dùng chung cho **nhiều project**, mỗi máy một DB và một dashboard.
 
 ![Bảng task với khung chi tiết task](docs/images/board-vi.png)
 
+![Sơ đồ: chuỗi task phụ thuộc xếp theo đợt, rê chuột vào task để tô sáng cả chuỗi](docs/images/map-vi.png)
+
 | Thành phần | File |
 |---|---|
 | Lõi + SQLite (WAL) | `agent_tasks/core.py` |

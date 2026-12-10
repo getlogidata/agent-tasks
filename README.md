@@ -13,6 +13,8 @@ install (clone the repo, download dependencies).
 
 ![Task board with the task detail drawer](docs/images/board-en.png)
 
+![Map view: dependency chains laid out by wave, hovering a task lights up its chain](docs/images/map-en.png)
+
 | Component | File |
 |---|---|
 | Core + SQLite (WAL) | `agent_tasks/core.py` |
