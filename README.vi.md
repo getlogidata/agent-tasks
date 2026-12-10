@@ -33,6 +33,23 @@ Dữ liệu theo user, tách khỏi code (code đặt đâu cũng được):
 | Config | `~/.config/agent_tasks/config.json` | `AGENT_TASKS_CONFIG` |
 | DB + log dashboard | `~/.local/share/agent_tasks/` | `AGENT_TASKS_DATA` (hoặc `AGENT_TASKS_DB` cho riêng file DB) |
 
+## Cách dùng
+
+Cài xong thì cứ nói chuyện với agent; skill tự đổi các yêu cầu này thành lệnh gọi tool.
+
+| Muốn làm | Nói với Claude Code / Codex |
+|---|---|
+| Biến plan thành task | `Chia task từ docs/plan/feature-x.md bằng agent-tasks` (hoặc mô tả việc cần làm) |
+| Làm việc tiếp theo | `Làm task tiếp theo` · `Làm T12` |
+| Chạy song song | `Chạy song song các task sẵn sàng bằng subagent` |
+| Xem tiến độ | `Mở dashboard` · `Báo cáo tiến độ P3` |
+| Làm tiếp hôm sau | Ở phiên mới: `Tiếp tục P3` |
+| Sửa nhiều task một lúc | `Dời hạn mọi task của P3 sang thứ Sáu` |
+
+Khi đang làm một task, agent phải báo tiến độ và kết thúc task (`done` / `blocked` / `paused`) trước khi dừng lượt.
+Với Claude Code, hook ép việc này. Trên dashboard bạn theo dõi trực tiếp, bấm **ⓘ** để xem mục tiêu và bối cảnh của plan,
+đặt ngày bắt đầu và hạn, đánh dấu task bị chặn hoặc đã xong. Task giao cho bạn (assignee `human`) thì agent không tự nhận.
+
 ## Cài đặt
 
 ### Claude Code

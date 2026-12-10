@@ -33,6 +33,23 @@ Data lives per user, separate from the code (the code can sit anywhere):
 | Config | `~/.config/agent_tasks/config.json` | `AGENT_TASKS_CONFIG` |
 | DB + dashboard log | `~/.local/share/agent_tasks/` | `AGENT_TASKS_DATA` (or `AGENT_TASKS_DB` for the DB file only) |
 
+## How to use
+
+After installing, just talk to your agent; the skill turns these requests into tool calls.
+
+| You want to | Say to Claude Code / Codex |
+|---|---|
+| Turn a plan into tasks | `Break docs/plan/feature-x.md into tasks with agent-tasks` (or describe the work) |
+| Start the next piece of work | `Do the next task` · `Do T12` |
+| Run tasks in parallel | `Run the ready tasks in parallel with subagents` |
+| See progress | `Open the dashboard` · `Report progress on P3` |
+| Pick up later | In a new session: `Continue P3` |
+| Change many tasks at once | `Move the due date of all P3 tasks to Friday` |
+
+While a task is in progress, the agent must post progress and finish it (`done` / `blocked` / `paused`) before ending its turn.
+In Claude Code the hooks enforce this. On the dashboard you can follow everything live, open **ⓘ** for a plan's goal and
+context, set start and due dates, and mark tasks blocked or done. Tasks for you (assignee `human`) are never picked up by an agent.
+
 ## Installation
 
 ### Claude Code
