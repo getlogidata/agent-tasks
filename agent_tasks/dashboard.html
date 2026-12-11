@@ -191,6 +191,10 @@ ul.al{list-style:none;padding:0;margin:0}.al>li{border:1px solid var(--line);bor
 .al .h .sp{margin-left:auto}.al .r{display:grid;grid-template-columns:78px 1fr;gap:4px;margin-top:1px}.al .r b{color:var(--mut);font-weight:600}
 .alx{border:1px solid var(--line);background:#fff;border-radius:5px;padding:0 7px;font-size:11px;cursor:pointer;color:var(--mut)}
 .alx:hover{color:var(--green);border-color:#bfe5cc;background:#e6f6ec}.al .nx{border-left-color:#5aa0ff}
+.nxl{list-style:none;padding:0;margin:4px 0 0}.nxl li{display:flex;gap:6px;align-items:baseline;padding:4px 0;border-top:1px dashed var(--line);line-height:1.35}.nxl li:first-child{border-top:0}
+.nxl .nid{flex:none;font:600 11px ui-monospace,monospace;color:var(--blue);cursor:pointer;min-width:30px}.nxl .nid:hover{text-decoration:underline}
+.nxl .ntx{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.nxl .nk{font-weight:600;color:var(--ink)}
+#humanTodo.nxl{margin:0}
 .docs{margin:0 0 10px;padding-left:18px}.docs li{margin:2px 0;word-break:break-all}.docs a{color:var(--blue)}
 .docs code{font:12px ui-monospace,monospace;background:#f6f7f9;padding:0 4px;border-radius:4px}
 </style>
@@ -254,7 +258,7 @@ ul.al{list-style:none;padding:0;margin:0}.al>li{border:1px solid var(--line);bor
    <div class="arail"><button class="scol" onclick="toggleAside()" title="Hiện cột Cần chú ý">‹</button><span class="n" id="asideN"></span><span class="cur" onclick="toggleAside()" data-i18n>Cần chú ý</span></div>
    <div class="afull">
     <section><div class="ahead"><h2 data-i18n>Cần chú ý</h2><button class="scol" onclick="toggleAside()" title="Thu gọn">›</button></div><ul class="al" id="att"></ul></section>
-    <section><h2 data-i18n>👤 Việc của Người</h2><ul class="att" id="humanTodo"></ul></section>
+    <section><h2 data-i18n>👤 Việc của Người</h2><ul class="att nxl" id="humanTodo"></ul></section>
    </div>
   </aside>
 </main>
@@ -556,6 +560,8 @@ function card(t){const k=stKey(t),cls='s-'+k+(t.assignee==='human'?' human':'');
  TK[t.id]=t;
  return `<div class="card ${cls}" onclick="openT('${t.id}')"><button class=cp onclick="copyTask(event,'${t.id}',this)" title="${esc(L('Copy ID + tiêu đề task'))}" aria-label="Copy">${CPICON}</button><div class=id>${t.id}${t.key?' · '+esc(t.key):''} ${tags.join('')}</div>
  <div class=t>${hl(t.title)}</div><div class=m>${stp(k)} ${sub}</div>${t.status==='in_progress'?`<div class=bar><i style="width:${t.progress}%"></i></div>`:''}</div>`}
+function taskLi(x){const i=x.indexOf(' '),id=i>0?x.slice(0,i):x,t=i>0?x.slice(i+1):'',m=t.match(/^([A-Za-z0-9][\w./-]{0,15}):\s*/);
+ return `<li title="${esc(x)}"><span class=nid onclick="openT('${esc(id)}')">${esc(id)}</span><span class=ntx>${m?`<span class=nk>${esc(m[1])}</span> `:''}${esc(m?t.slice(m[0].length):t)}</span></li>`}
 async function load(){const r=await fetch('/api/state?done='+($('#showDone').checked||tq?1:0)+(plan?'&plan='+plan:''));const d=await r.json();
  PLANS=d.plans;renderSide();
  const cp=d.plans.find(p=>p.id===plan);
@@ -564,9 +570,9 @@ async function load(){const r=await fetch('/api/state?done='+($('#showDone').che
  const show=$('#showDone').checked||!!tq,wf=$('#who').value,leaves=d.tasks.filter(t=>!t.has_children&&(show||!['done','cancelled'].includes(t.status))&&(!wf||(t.assignee||'agent')===wf)&&tqMatch(t));
  if(d.now)NOW=d.now;
  if(bview==='map')renderMap(d.tasks,show,wf);else if(bview==='gantt')renderGantt(d.tasks,show,wf);else $('#board').innerHTML=COLS.map(([k,n])=>{const ts=leaves.filter(t=>colOf(t)===k);return `<div class=col><h3>${L(n)}<span>${ts.length}</span></h3>${ts.map(card).join('')}</div>`}).join('');
- $('#att').innerHTML=(R.attention.length?alHtml(R.attention):`<li class=muted style="border:0;padding:0">${L('Không có')}</li>`)+(R.next_parallel_batch.length?`<li class=nx><div class=h><span class="tag blue">${L('Agent giao tiếp được ngay')}</span></div>${esc(R.next_parallel_batch.join('; '))}</li>`:'');
+ $('#att').innerHTML=(R.attention.length?alHtml(R.attention):`<li class=muted style="border:0;padding:0">${L('Không có')}</li>`)+(R.next_parallel_batch.length?`<li class=nx><div class=h><span class="tag blue">${L('Agent giao tiếp được ngay')}</span></div><ul class=nxl>${R.next_parallel_batch.map(taskLi).join('')}</ul></li>`:'');
  ATT_N=R.attention.length;asideBtn();fitBox();
- $('#humanTodo').innerHTML=(R.human_ready||[]).length?R.human_ready.map(a=>`<li>${esc(a)}</li>`).join(''):`<li class=muted>${L('Không có việc nào đang chờ Người')}</li>`;
+ $('#humanTodo').innerHTML=(R.human_ready||[]).length?R.human_ready.map(taskLi).join(''):`<li class=muted>${L('Không có việc nào đang chờ Người')}</li>`;
  $('#sessions').innerHTML=d.sessions.map(s=>`<div class=ev><span class="tag ${s.client==='codex'?'ok':'blue'}">${esc(s.client==='codex'?'Codex':s.client==='claude'?'Claude':s.client||'')}</span> <span class=k>${s.session}</span> ${esc(s.repo||'')} <span class=tag>${stName(s.status)}</span> ${s.tasks.join(' ')}<div class=ts>${s.last_seen}</div></div>`).join('')||`<span class=muted>${L('Chưa có')}</span>`;
 
  if(openTask&&!drDirty())renderT(openTask);else if(openPlan)renderP(openPlan)}
