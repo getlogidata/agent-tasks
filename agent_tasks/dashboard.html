@@ -858,7 +858,7 @@ function barChart(d){const pts=d.throughput,W=560,H=190,ML=30,R=8,T=14,B=24,iw=W
  $('#thChart').innerHTML=`<svg viewBox="0 0 ${W} ${H}">${g}</svg>`;
  $('#thTbl').innerHTML=`<table><tr><th>${L('Ngày')}</th><th>${L('Xong')}</th><th>${L('Bắt đầu')}</th></tr>`+pts.slice().reverse().map(p=>`<tr><td>${p.day}</td><td class=n>${p.done}</td><td class=n>${p.started}</td></tr>`).join('')+'</table>'}
 
-async function loadOverview(){const d=await (await fetch('/api/overview'+(plan?'?plan='+plan:''))).json();const k=d.kpi;
+async function loadOverview(){const d=await (await fetch('/api/overview'+(plan?'?plan='+plan:proj?'?project='+encodeURIComponent(proj):''))).json();const k=d.kpi;
  const h=v=>v==null?'—':v<1?Math.round(v*60)+' '+L('phút'):v+' '+L('giờ');
  $('#tiles').innerHTML=
   tile(L('Hoàn thành'),k.pct_done+'%',`${k.done}/${k.total} ${L('task lá')}`,'hero')+

@@ -121,7 +121,8 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/overview":
                 con = core.connect()
                 try:
-                    return self._send(200, core.overview(con, q.get("plan") or None, int(q.get("days") or 14)))
+                    return self._send(200, core.overview(con, q.get("plan") or None, int(q.get("days") or 14),
+                                                       q.get("project") or None))
                 finally:
                     con.close()
             if u.path == "/api/events":

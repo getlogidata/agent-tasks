@@ -1375,8 +1375,9 @@ def _day(ts: float) -> str:
     return datetime.fromtimestamp(ts, TZ).strftime("%Y-%m-%d")
 
 
-def overview(con, plan_id=None, days=14) -> dict:
-    """Số liệu tổng quan: KPI, năng suất theo ngày, burn-up, phân bổ theo plan/project, task chạy lâu."""
+def overview(con, plan_id=None, days=14, project=None) -> dict:
+    """Số liệu tổng quan: KPI, năng suất theo ngày, burn-up, phân bổ theo plan/project, task chạy lâu.
+    project = repo của plan (plan không repo → "-"): chỉ tính các plan đang mở của project đó."""
     q = ("SELECT t.*, p.title AS plan_title, p.status AS plan_status FROM tasks t JOIN plans p ON p.id=t.plan_id "
          "WHERE t.id NOT IN (SELECT DISTINCT parent_id FROM tasks WHERE parent_id IS NOT NULL)")
     a: list = []
@@ -1385,6 +1386,9 @@ def overview(con, plan_id=None, days=14) -> dict:
         a.append(pid(plan_id))
     else:
         q += " AND p.status='active'"
+        if project:
+            q += " AND COALESCE(p.repo,'-')=?"
+            a.append(project)
     rows = con.execute(q, a).fetchall()
     ts_now = now()
     today = _day(ts_now)
@@ -1463,4 +1467,13 @@ def overview(con, plan_id=None, days=14) -> dict:
     return {"kpi": kpi, "status_counts": c_all, "throughput": throughput, "burnup": burn,
             "by_plan": sorted(plans, key=lambda x: x["id"]), "by_repo": sorted(repos, key=lambda x: -x["total"]),
             "longest_running": longest, "owners": owners,
-            "attention": report(con, plan_id)["attention"]}
+            "attention": _overview_attention(con, plan_id, project)}
+
+
+def _overview_attention(con, plan_id, project) -> list[dict]:
+    att = report(con, plan_id)["attention"]
+    if plan_id or not project:
+        return att
+    pids = {f"P{r[0]}" for r in con.execute(
+        "SELECT id FROM plans WHERE status='active' AND COALESCE(repo,'-')=?", (project,))}
+    return [x for x in att if x.get("plan") in pids]
