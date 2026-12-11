@@ -16,7 +16,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:14px;padding:14p
 .board{display:grid;grid-template-columns:repeat(5,minmax(170px,1fr));gap:10px;align-items:start}
 .col{background:#eef0f4;border-radius:8px;padding:8px;min-height:120px}
 .col h3{margin:2px 4px 8px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);display:flex;justify-content:space-between}
-.card{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--gray);border-radius:6px;padding:7px 9px;margin-bottom:7px;cursor:pointer}
+.card{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--gray);border-radius:6px;padding:7px 9px;margin-bottom:7px;cursor:pointer;min-width:0;overflow-wrap:anywhere;word-break:break-word}
 .card:hover{border-color:#c5cad6}.card .id{color:var(--mut);font-size:11px;font-variant-numeric:tabular-nums}
 .card .t{font-weight:600;margin:1px 0 3px}.card .m{color:var(--mut);font-size:11px}
 /* Màu trạng thái dùng chung (cùng bảng ST của biểu đồ Tổng quan): --sc vạch/chấm, --sb nền nhạt, --st chữ nhãn */
