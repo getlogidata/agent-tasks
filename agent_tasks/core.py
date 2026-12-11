@@ -310,7 +310,7 @@ def connect(path: str | None = None) -> sqlite3.Connection:
             except sqlite3.OperationalError:  # phiên khác vừa thêm cùng lúc
                 pass
     pcols = {r[1] for r in con.execute("PRAGMA table_info(plans)")}
-    for col, ddl in (("context", "TEXT"), ("docs", "TEXT DEFAULT '[]'")):  # nâng cấp DB cũ
+    for col, ddl in (("context", "TEXT"), ("docs", "TEXT DEFAULT '[]'"), ("due_at", "REAL")):  # nâng cấp DB cũ
         if col not in pcols:
             try:
                 con.execute(f"ALTER TABLE plans ADD COLUMN {col} {ddl}")
@@ -547,7 +547,7 @@ def task_dict(con, r: sqlite3.Row, detail=False) -> dict:
         ok, waiting = _deps_done(con, r["id"])
         d["waiting_on"] = waiting
     stale = load_config()["stale_minutes"] * 60
-    d["stale"] = r["status"] == "in_progress" and (now() - (r["last_event_at"] or r["updated_at"] or 0)) > stale
+    d["stale"] = _silent_stale(r, stale, now())
     if detail:
         d.update(description=r["description"], acceptance=r["acceptance"], summary=r["summary"],
                  outputs=json.loads(r["outputs"] or "[]"), session_id=r["session_id"],
@@ -585,15 +585,16 @@ def _repo_path(con, repo) -> str | None:
 # ───────────────────────── plan / task ─────────────────────────
 
 def create_plan(con, title, goal=None, source=None, repo=None, tasks=None, actor=None, context=None,
-                docs=None) -> dict:
+                docs=None, due=None) -> dict:
     """tasks: [{key,title,description,acceptance,parent,depends_on:[key|T<id>],scope:[path],priority,repo,
     assignee:'agent'|'human', docs:[path|url], start/due:'YYYY-MM-DD [HH:MM]'|'DD/MM'}]"""
     tasks = tasks or []
     with tx(con):
         ts = now()
-        cur = con.execute("INSERT INTO plans(title,goal,context,source,docs,repo,created_at,updated_at) "
-                          "VALUES(?,?,?,?,?,?,?,?)",
-                          (title, goal, context, source, json.dumps(list(docs or []), ensure_ascii=False), repo, ts, ts))
+        cur = con.execute("INSERT INTO plans(title,goal,context,source,docs,repo,due_at,created_at,updated_at) "
+                          "VALUES(?,?,?,?,?,?,?,?,?)",
+                          (title, goal, context, source, json.dumps(list(docs or []), ensure_ascii=False), repo,
+                           parse_due(due), ts, ts))
         plan_id = cur.lastrowid
         _event(con, None, plan_id, "plan_created", title, actor=actor)
         keymap = _insert_tasks(con, plan_id, tasks, repo, actor)
@@ -788,6 +789,12 @@ def finish_task(con, task_id, status, summary, outputs=None, actor=None, session
     return {"ok": True, "unlocked": unlocked}
 
 
+def _silent_stale(r, stale, ts_now) -> bool:
+    """Task đang chạy im lặng quá lâu. Việc của Người kéo dài nhiều ngày, không ghi tiến độ → không tính."""
+    return (r["status"] == "in_progress" and (r["assignee"] or "agent") != "human"
+            and ts_now - (r["last_event_at"] or r["updated_at"] or ts_now) > stale)
+
+
 def set_status(con, task_id, status, reason=None, actor=None) -> dict:
     """Điều phối thủ công: reopen (todo), cancel, block, unblock, release (trả task về hàng chờ)."""
     task_id = tid(task_id)
@@ -797,10 +804,14 @@ def set_status(con, task_id, status, reason=None, actor=None) -> dict:
         r = _task_row(con, task_id)
         ts = now()
         owner = None if status in ("todo",) else r["owner"]
+        if status == "in_progress" and not owner:  # nhận tay từ dashboard: Người làm / người điều phối
+            owner = "human" if r["assignee"] == "human" else (actor or "dashboard")
         con.execute("UPDATE tasks SET status=?, owner=?, blocked_reason=?, updated_at=?, "
+                    "started_at=COALESCE(started_at, CASE WHEN ?='in_progress' THEN ? END), "
                     "finished_at=CASE WHEN ? IN ('done','cancelled','failed') THEN ? ELSE NULL END,"
                     "progress=CASE WHEN ?='done' THEN 100 ELSE progress END WHERE id=?",
-                    (status, owner, reason if status == "blocked" else None, ts, status, ts, status, task_id))
+                    (status, owner, reason if status == "blocked" else None, ts, status, ts, status, ts, status,
+                     task_id))
         _event(con, task_id, r["plan_id"], "status", f"{r['status']} → {status}" + (f": {reason}" if reason else ""),
                actor=actor)
         if status != r["status"]:
@@ -1039,7 +1050,8 @@ def _plan_row(con, plan_id) -> sqlite3.Row:
 
 
 def update_plan(con, plan_id, actor=None, **f) -> dict:
-    """Sửa thông tin plan: title, goal, context, source, repo; docs (thay toàn bộ), add_docs (thêm vào)."""
+    """Sửa thông tin plan: title, goal, context, source, repo; docs (thay toàn bộ), add_docs (thêm vào);
+    due = deadline cả plan ('' = xoá)."""
     r = _plan_row(con, plan_id)
     with tx(con):
         sets, vals = [], []
@@ -1052,6 +1064,9 @@ def update_plan(con, plan_id, actor=None, **f) -> dict:
             docs += [x for x in f.get("add_docs") or [] if x not in docs]
             sets.append("docs=?")
             vals.append(json.dumps(docs, ensure_ascii=False))
+        if f.get("due") is not None:
+            sets.append("due_at=?")
+            vals.append(parse_due(f["due"]))
         if sets:
             con.execute(f"UPDATE plans SET {','.join(sets)}, updated_at=? WHERE id=?", (*vals, now(), r["id"]))
             _event(con, None, r["id"], "plan_edited", ", ".join(k for k, v in f.items() if v is not None), actor=actor)
@@ -1079,6 +1094,11 @@ def get_plan(con, plan_id) -> dict:
             "created_by": created_by["actor"] if created_by else None,
             "planned_start": fmt_start(min(starts)) if starts else None,
             "planned_due": fmt_due(max(dues)) if dues else None,
+            "due": fmt_due(r["due_at"]),
+            "due_state": _due_state(r["due_at"], "done" if r["status"] != "active" else "todo"),
+            "due_in_h": round((r["due_at"] - now()) / 3600, 1) if r["due_at"] else None,
+            "late_tasks": sum(1 for x in leaves if r["due_at"] and x["status"] not in CLOSED
+                              and (_eff_due(con, x)[0] or 0) > r["due_at"]),
             "actual_start": fmt_ts(min(acts)) if acts else None,
             "human_tasks": sum(1 for x in leaves if x["assignee"] == "human"),
             "owners": owners, "repos": repos, "waves": waves(con, r["id"])}
@@ -1199,7 +1219,7 @@ def attention_items(con, plan_id=None) -> list[dict]:
     for r in con.execute(sq, sa).fetchall():
         st, tl = r["status"], r["title"]
         silent = ts_now - (r["last_event_at"] or r["updated_at"] or ts_now)
-        if st == "in_progress" and silent > stale:
+        if _silent_stale(r, stale, ts_now):
             kind = "stale"
             what = f"{tl} — đang chạy nhưng im lặng {round(silent / 3600, 1)} giờ"
             why = f"Phiên giữ task ({r['owner'] or '?'}) có thể đã dừng; task bị khoá, không phiên nào khác nhận được."
@@ -1392,8 +1412,7 @@ def overview(con, plan_id=None, days=14) -> dict:
         "in_progress": c_all.get("in_progress", 0), "ready": c_all.get("ready", 0),
         "waiting": c_all.get("waiting", 0),
         "blocked_failed": c_all.get("blocked", 0) + c_all.get("failed", 0), "paused": c_all.get("paused", 0),
-        "stale": sum(1 for r in live if r["status"] == "in_progress"
-                     and ts_now - (r["last_event_at"] or r["updated_at"] or 0) > stale),
+        "stale": sum(1 for r in live if _silent_stale(r, stale, ts_now)),
         "overdue": sum(1 for r in live if _due_state(_eff_due(con, r)[0], r["status"]) == "overdue"),
         "due_soon": sum(1 for r in live if _due_state(_eff_due(con, r)[0], r["status"]) == "soon"),
         "done_today": sum(1 for r in live if r["status"] == "done" and r["finished_at"]

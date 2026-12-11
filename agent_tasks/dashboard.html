@@ -106,6 +106,7 @@ aside h2,.panel h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;
 .pmeta{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:6px 0}.pmeta a.tag{cursor:pointer;text-decoration:none}
 .pkv{display:grid;grid-template-columns:max-content 1fr;gap:2px 10px;margin:8px 0;font-size:12.5px}.pkv a{color:var(--blue);cursor:pointer}.pkv span{word-break:break-word}
 .dueRow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}.dueRow input{padding:3px 6px;border:1px solid var(--line);border-radius:6px;font:inherit}
+.dueRow button.pdOk{background:var(--blue);color:#fff;border-color:var(--blue)}.pwarn{color:var(--red);font-size:12px;margin:2px 0 8px}
 .dueRow button{padding:3px 9px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer}.dueRow button:hover{background:#f0f3f8}
 .tq{position:relative;display:flex;align-items:center}.tq input{width:230px;padding:4px 26px 4px 8px;border:1px solid var(--line);border-radius:6px}
 .tq input:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
@@ -280,7 +281,7 @@ const EN={'Tổng quan':'Overview','Bảng task':'Task board','Nhật ký':'Log'
  'Đợt song song còn lại:':'Remaining parallel waves:','Không có':'None','Giao tiếp:':'Assign next:','Chưa có':'None yet',
  'cha':'parent','người làm':'owner','Bắt đầu':'Started','Mô tả':'Description','Tiêu chí xong':'Acceptance criteria',
  'Phụ thuộc:':'Depends on:','Mở khoá:':'Unblocks:','Phạm vi file:':'Scope:','Task con':'Subtasks','Kết quả / lý do':'Result / reason','Output:':'Output:',
- 'Trả về hàng chờ':'Back to queue','Chặn…':'Block…','Huỷ…':'Cancel…','Đánh dấu xong…':'Mark done…','Bỏ ưu tiên':'Unprioritize','Ưu tiên':'Prioritize',
+ '▶ Đang thực hiện':'▶ In progress','Deadline':'Deadline','Bỏ':'Discard','task có hạn sau deadline plan':'tasks due after the plan deadline','Trả về hàng chờ':'Back to queue','Chặn…':'Block…','Huỷ…':'Cancel…','Đánh dấu xong…':'Mark done…','Bỏ ưu tiên':'Unprioritize','Ưu tiên':'Prioritize',
  'Ghi chú / chỉ đạo cho task':'Note / instruction for the task','Ghi':'Save','Nhập lý do chặn vào đây rồi bấm lại':'Type the block reason here, then click again',
  'tạo':'created','bắt đầu':'started','tiến độ':'progress','mốc':'milestone','bị chặn':'blocked','tạm dừng':'paused','đổi trạng thái':'status',
  'ghi chú':'note','cần chú ý':'attention','đã xử lý':'resolved','sửa':'edited','tổng hợp':'rollup','tạo plan':'plan created','lỗi':'failed',
@@ -575,7 +576,7 @@ async function load(){const r=await fetch('/api/state?done='+($('#showDone').che
  $('#humanTodo').innerHTML=(R.human_ready||[]).length?R.human_ready.map(taskLi).join(''):`<li class=muted>${L('Không có việc nào đang chờ Người')}</li>`;
  $('#sessions').innerHTML=d.sessions.map(s=>`<div class=ev><span class="tag ${s.client==='codex'?'ok':'blue'}">${esc(s.client==='codex'?'Codex':s.client==='claude'?'Claude':s.client||'')}</span> <span class=k>${s.session}</span> ${esc(s.repo||'')} <span class=tag>${stName(s.status)}</span> ${s.tasks.join(' ')}<div class=ts>${s.last_seen}</div></div>`).join('')||`<span class=muted>${L('Chưa có')}</span>`;
 
- if(openTask&&!drDirty())renderT(openTask);else if(openPlan)renderP(openPlan)}
+ if(openTask&&!drDirty())renderT(openTask);else if(openPlan&&PD==null)renderP(openPlan)}
 /* ───────── Cột trái ───────── */
 let PLANS=[],sf=['all','open','run','att','due'].includes(localStorage.getItem('atSideF'))?localStorage.getItem('atSideF'):'open',sq='',showClosed=false;
 const shut=JSON.parse(localStorage.getItem('atSideShut')||'{}');
@@ -605,11 +606,11 @@ $('#sq').oninput=e=>{sq=e.target.value.trim().toLowerCase();renderSide()};
 document.querySelectorAll('#sflt button').forEach(b=>b.onclick=()=>{sf=b.dataset.f;localStorage.setItem('atSideF',sf);renderSide()});
 if(localStorage.getItem('atSideCollapsed'))$('#shell').classList.add('collapsed');
 function setPlan(p){plan=p===plan?'':p;history.replaceState(null,'',plan?'?plan='+plan:'/');refresh()}
-async function openT(id){openTask=id;openPlan=null;markPinfo();renderT(id,true)}
+async function openT(id){openTask=id;openPlan=null;PD=null;markPinfo();renderT(id,true)}
 /* ───────── Drawer chi tiết plan: dùng chung khung #panel với task (mỗi lúc một drawer) ───────── */
 let openPlan=null;
 function markPinfo(){const b=$('.pinfo');if(b)b.classList.toggle('on',!!openPlan&&b.getAttribute('onclick').includes(`'${openPlan}'`))}
-function openP(id){if(openPlan===id&&$('#panel').classList.contains('open')){closeP();return}DR=null;openTask=null;openPlan=id;markPinfo();renderP(id)}
+function openP(id){if(openPlan===id&&$('#panel').classList.contains('open')){closeP();return}DR=null;PD=null;openTask=null;openPlan=id;markPinfo();renderP(id)}
 const docItem=(x,root)=>`<li>${/[\\/]$/.test(x)?'📁 ':''}${docLink(x,root)}</li>`;
 async function renderP(id){const r=await fetch('/api/plan/'+id);if(!r.ok){closeP();return}const p=await r.json();if(openPlan!==id)return;
  const P=$('#panel');P.classList.add('open');const c=p.counts||{},sec=(h,v)=>`<h2>${L(h)}</h2>`+(v?`<pre>${esc(v)}</pre>`:`<p class=pempty>${L('Chưa có')} — ${L('agent bổ sung bằng plan_update')}</p>`);
@@ -623,11 +624,22 @@ async function renderP(id){const r=await fetch('/api/plan/'+id);if(!r.ok){closeP
   ['Việc của Người',String(p.human_tasks)],['Người làm',p.owners.length?esc(p.owners.join(', ')):'—'],['Đợt song song còn lại:',String(p.waves.length)]];
  P.innerHTML=`<button class=x onclick="closeP()">×</button><h2>${p.id}<span class="stp s-${p.status==='active'?'in_progress':'cancelled'}">${L(p.status==='active'?'Đang mở':'Đã đóng')}</span>${p.pct_done}%</h2><h3 style="margin:4px 0">${esc(p.title)}</h3>
  <p class=pmeta style="margin-bottom:14px">${Object.entries(c).map(([k,n])=>`<span class="stp s-${k}">${esc(stName(k))} ${n}</span>`).join('')}${p.overdue?`<span class="tag err">${p.overdue} ${L('quá hạn')}</span>`:''}${p.due_soon?`<span class="tag warn">${p.due_soon} ${L('sắp đến hạn')}</span>`:''}</p>
+ ${(()=>{const d=PD!=null?PD:(p.due||''),dD=d.slice(0,10),dT=d.length>10?d.slice(11,16):'',ch=PD!=null?'chg':'';
+  return `<div class=dueRow style="margin-bottom:10px"><b>${L('Deadline')}${PD==null?dueTag(p):''}</b><input type=date id=pdD class="${ch}" value="${dD}" onchange="pdChg()"><input type=time id=pdT class="${ch}" value="${dT}" onchange="pdChg()">${d?`<button class=ico title="${L('Xoá hạn')}" onclick="pdSet('')">✕</button>`:''}${PD!=null?`<button class=pdOk onclick="pdSave()">${L('Lưu')}</button><button onclick="pdSet(null)">${L('Bỏ')}</button>`:''}<span id=pdMsg class="drMsg err"></span></div>`+
+  (p.late_tasks?`<p class=pwarn>⚠ ${p.late_tasks} ${L('task có hạn sau deadline plan')}</p>`:'')})()}
  ${sec('Mục tiêu',p.goal)}${sec('Bối cảnh',p.context)}
  <h2>${L('Tài liệu liên quan')}</h2>${p.source||p.docs.length?`<ul class=docs>${p.source?`<li><span class=muted>${L('Nguồn plan')}:</span> ${docLink(p.source,p.repo_path)}</li>`:''}${p.docs.map(x=>docItem(x,p.repo_path)).join('')}</ul>`:`<p class=muted>${L('Chưa có tài liệu liên quan')}</p>`}
  <h2>${L('Thông tin')}</h2>${kvH(main)}<details class=pmore ${localStorage.getItem('atPlanMore')?'open':''} ontoggle="localStorage.setItem('atPlanMore',this.open?'1':'')"><summary>${L('Thêm thông tin')}</summary>${kvH(more)}</details>
  <div class=pfoot><button class=btn-copy onclick="copyPlan(event,this)">${L('Copy cho agent')}</button></div>`;
  P._plan=p}
+/* Deadline plan: nháp trong PD (null = không sửa), chỉ gửi khi bấm Lưu; trong lúc sửa poll không vẽ lại drawer */
+let PD=null;
+function pdSet(v){const p=$('#panel')._plan;if(!p)return;PD=v===null||v===(p.due||'')?null:v;renderP(p.id)}
+function pdChg(){const d=$('#pdD').value,t=$('#pdT').value;pdSet(d?(t?d+' '+t:d):'')}
+async function pdSave(){const p=$('#panel')._plan;if(!p||PD==null)return;
+ const r=await fetch(`/api/plan/${p.id}/due`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({due:PD})});
+ if(!r.ok){const j=await r.json().catch(()=>({}));$('#pdMsg').textContent=L('Lưu lỗi')+': '+(j.error||r.status);return}
+ PD=null;renderP(p.id);load()}
 async function copyPlan(ev,btn){ev.stopPropagation();const p=$('#panel')._plan;if(!p)return;
  const txt=`${p.id} — ${p.title}${p.repo?` (${p.repo})`:''}${p.source?`\n${L('Nguồn plan')}: ${p.source}`:''}`;
  try{await navigator.clipboard.writeText(txt)}catch(_){const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}
@@ -669,7 +681,7 @@ ${(()=>{const ln=a=>a.length?a.map(x=>`<a onclick="openT('${x}')">${x}</a>`).joi
  <h2>${L('Tài liệu liên quan')}</h2>${t.docs.length||t.plan_source?`<ul class=docs>${t.docs.map(x=>`<li>${docLink(x,t.repo_path)}</li>`).join('')}${t.plan_source?`<li><span class=muted>${L('Nguồn plan')}:</span> ${docLink(t.plan_source,t.repo_path)}</li>`:''}</ul>`:`<p class=muted>${L('Chưa có tài liệu liên quan')}</p>`}
  ${t.children.length?`<h2>${L('Task con')}</h2>${t.children.map(card).join('')}`:''}
  ${t.summary?`<h2>${L('Kết quả / lý do')}</h2><pre>${esc(t.summary)}</pre>`:''}${t.outputs.length?kvH([['Output:',esc(t.outputs.join(', '))]]):''}
- <div class=actions>${sb('todo','Trả về hàng chờ')}${sb('blocked','Chặn…')}${sb('cancelled','Huỷ…')}${sb('done','Đánh dấu xong…')}
+ <div class=actions>${t.status!=='in_progress'?sb('in_progress','▶ Đang thực hiện'):''}${sb('todo','Trả về hàng chờ')}${sb('blocked','Chặn…')}${sb('cancelled','Huỷ…')}${sb('done','Đánh dấu xong…')}
  <button class="${C('priority')}" onclick="drSet('priority',${pr==1?(pr0==1?2:pr0):1},1)">${L(pr==1?'Bỏ ưu tiên':'Ưu tiên')}</button>
  <button class="${C('assignee')}" onclick="drSet('assignee','${as==='human'?'agent':'human'}',1)">${as==='human'?'🤖 '+L('Giao cho AI Agent'):'👤 '+L('Giao cho Người')}</button></div>
  <div class=actions><input id=nt class="${C('note')}" value="${esc(DR.note||'')}" oninput="drSet('note',this.value)" placeholder="${L('Ghi chú / chỉ đạo cho task')}" style="flex:1;padding:4px 8px;border:1px solid var(--line);border-radius:6px"></div>
@@ -682,7 +694,7 @@ function agentText(t){const ctx=[t.plan_id,t.repo].filter(Boolean).join(', ');re
 async function copyTask(ev,id,btn){ev.stopPropagation();const t=TK[id]||await (await fetch('/api/task/'+id)).json();const txt=agentText(t);
  try{await navigator.clipboard.writeText(txt)}catch(_){const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}
  const old=btn.innerHTML;btn.classList.add('ok');btn.innerHTML=btn.classList.contains('cp')?'✓':'✓ '+L('Đã copy');clearTimeout(btn._t);btn._t=setTimeout(()=>{btn.classList.remove('ok');btn.innerHTML=old},1400)}
-function closeP(){DR=null;openTask=null;openPlan=null;markPinfo();$('#panel').classList.remove('open');$('#mapBox').classList.remove('withpanel');if(typeof mapSel!=='undefined'&&mapSel){mapSel=null;mapHL(null)}}
+function closeP(){PD=null;DR=null;openTask=null;openPlan=null;markPinfo();$('#panel').classList.remove('open');$('#mapBox').classList.remove('withpanel');if(typeof mapSel!=='undefined'&&mapSel){mapSel=null;mapHL(null)}}
 // Bấm ra ngoài drawer (trừ chỗ mở task khác) hoặc nhấn Esc → đóng
 document.addEventListener('click',e=>{if(!$('#panel').classList.contains('open')||!e.target.isConnected)return;
  if(e.target.closest('#panel,[onclick*="openT"],[onclick*="openP"],.cp'))return;if(drDirty()){drBar(L('Có thay đổi chưa lưu'),1);return}closeP()});

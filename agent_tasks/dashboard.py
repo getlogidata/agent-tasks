@@ -110,6 +110,15 @@ class H(BaseHTTPRequestHandler):
                 return self._send(400, {"error": str(e)})
             finally:
                 con.close()
+        m = re.fullmatch(r"/api/plan/(P?\d+)/due", urlparse(self.path).path)
+        if m:
+            con = core.connect()
+            try:
+                return self._send(200, core.update_plan(con, m.group(1), actor="dashboard", due=body.get("due") or ""))
+            except (core.TaskError, KeyError) as e:
+                return self._send(400, {"error": str(e)})
+            finally:
+                con.close()
         m = re.fullmatch(r"/api/task/(T?\d+)/(status|note|priority|assignee|due|start)", urlparse(self.path).path)
         if not m:
             return self._send(404, {"error": "not found"})
