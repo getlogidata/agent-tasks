@@ -125,7 +125,8 @@ aside h2,.panel h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;
 .pall{display:flex;justify-content:space-between;font-weight:600;padding:6px 8px;border-radius:6px;cursor:pointer;margin-bottom:4px}
 .pall:hover{background:#f3f5f9}.pall.on{background:#eef4ff;box-shadow:inset 3px 0 0 var(--blue)}
 .grp>.gh{display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:650;text-transform:uppercase;color:var(--mut);padding:7px 4px 3px;cursor:pointer;letter-spacing:.03em;user-select:none}
-.grp>.gh:hover{color:var(--ink)}
+.grp>.gh:hover{color:var(--ink);background:#f3f5f9}.grp>.gh{border-radius:6px}.grp>.gh.on{color:var(--ink);background:#eef4ff;box-shadow:inset 3px 0 0 var(--blue)}
+.grp>.gh .car{display:inline-block;width:16px;text-align:center;border-radius:4px}.grp>.gh .car:hover{background:#dfe5ef}
 .pl{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:3px 6px;align-items:center;padding:5px 6px;border-radius:6px;cursor:pointer}
 .pl:hover{background:#f3f5f9}.pl.on{background:#eef4ff;box-shadow:inset 3px 0 0 var(--blue)}.pl .pid{color:var(--mut);font-size:11px;font-variant-numeric:tabular-nums}
 .pl .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pl .bar{grid-column:2/4;margin-top:0}.pl.closed{opacity:.65}
@@ -183,6 +184,10 @@ aside .arail .n{writing-mode:horizontal-tb;background:#fde3e3;color:#a12d2d;bord
 .mnode.sel{box-shadow:0 0 0 3px var(--blue)!important;opacity:1!important}
 svg.edges{position:absolute;left:0;top:0;pointer-events:none;overflow:visible;z-index:0}
 svg.edges path{fill:none;stroke:#a7aebd;stroke-width:1.4}svg.edges path.sat{stroke:#9bd3a9;stroke-dasharray:4 3}
+svg.edges path.xp{stroke:#9b7ddb;stroke-width:1.8}svg.edges path.xp.sat{stroke:#9bd3a9}
+/* phụ thuộc chéo plan: mã plan trên ô, ô thuộc plan ngoài phạm vi đang xem viền nét đứt */
+.tag.xpl{background:#ede7fb;color:#5b34a8;font-weight:600}.mnode .id .tag.xpl{margin:0 2px 0 0}
+.mnode.ext{border-top:1px dashed #9b7ddb;border-right:1px dashed #9b7ddb;border-bottom:1px dashed #9b7ddb}
 .maphl svg.edges path{opacity:.1}.maphl svg.edges path.on{opacity:1;stroke:var(--blue);stroke-width:2}
 .mapleg{display:flex;gap:14px;flex-wrap:wrap;color:var(--mut);font-size:11.5px;margin:0 0 8px}
 ul.al{list-style:none;padding:0;margin:0}.al>li{border:1px solid var(--line);border-left:3px solid var(--gray);border-radius:6px;padding:6px 8px;margin-bottom:6px;font-size:12px}
@@ -313,7 +318,9 @@ const EN={'Tổng quan':'Overview','Bảng task':'Task board','Nhật ký':'Log'
  'Gantt':'Gantt','Sắp xếp task':'Sort tasks','Sắp xếp: theo thời gian':'Sort: by time','Hạn gần nhất':'Nearest due date','Ưu tiên trước':'Priority first','Theo trạng thái':'By status','Theo đợt':'By wave','Theo mã task':'By task ID','Vừa khung':'Fit','1 tuần':'1 week','1 tháng':'1 month','3 tháng':'3 months','Toàn bộ':'All','Ctrl + lăn chuột để thu phóng':'Ctrl + wheel to zoom','Thu nhỏ':'Zoom out','Phóng to':'Zoom in','chưa bắt đầu':'not started','Bây giờ':'Now','Kết thúc':'Finished',
  'Chưa có tài liệu liên quan':'No related documents','Chi tiết plan':'Plan details','Mục tiêu, bối cảnh, tài liệu liên quan':'Goal, context, related documents',
  'Mục tiêu':'Goal','Bối cảnh':'Context','agent bổ sung bằng plan_update':'agents can add it with plan_update','Thông tin':'Details',
- 'Project':'Project','Thư mục':'Folder','Trạng thái':'Status','Tạo lúc':'Created','Cập nhật':'Updated','Diễn biến cuối':'Last activity','Task lá':'Leaf tasks','Thêm thông tin':'More details','Việc của Người':'Human tasks','Mở trong VS Code':'Open in VS Code','Đã sẵn sàng':'Ready'};
+ 'Project':'Project','Thư mục':'Folder','Trạng thái':'Status','Tạo lúc':'Created','Cập nhật':'Updated','Diễn biến cuối':'Last activity','Task lá':'Leaf tasks','Thêm thông tin':'More details','Việc của Người':'Human tasks','Mở trong VS Code':'Open in VS Code','Đã sẵn sàng':'Ready',
+ 'Xem mọi task của project':'Show every task in this project','Phụ thuộc chéo plan':'Cross-plan dependencies','chuỗi':'chains',
+ 'Chuỗi liên plan':'Cross-plan chain','Task thuộc plan khác':'Task from another plan'};
 let lang=localStorage.getItem('atLang')||((navigator.language||'').toLowerCase().startsWith('vi')?'vi':'en');
 const L=s=>lang==='en'?(EN[s]??s):s;
 function applyLang(){document.documentElement.lang=lang;
@@ -323,6 +330,9 @@ function applyLang(){document.documentElement.lang=lang;
 function setLang(l){lang=l;localStorage.setItem('atLang',l);applyLang();refresh()}
 const $=s=>document.querySelector(s);const esc=s=>(s??'').toString().replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let plan=new URLSearchParams(location.search).get('plan')||'',openTask=null;
+/* project = nhóm plan đang mở cùng repo ở cột trái; chọn plan thì bỏ chọn project và ngược lại */
+let proj=plan?'':new URLSearchParams(location.search).get('project')||'';
+const projPlans=()=>new Set(PLANS.filter(p=>p.status==='active'&&(p.repo||'-')===proj).map(p=>p.id));
 const COLS=[['wait','Chờ phụ thuộc'],['ready','Sẵn sàng'],['in_progress','Đang chạy'],['attn','Chặn / Lỗi / Tạm dừng'],['done','Xong']];
 function colOf(t){if(t.status==='in_progress')return'in_progress';if(['blocked','failed','paused'].includes(t.status))return t.status==='paused'&&t.ready?'ready':'attn';
  if(t.status==='done'||t.status==='cancelled')return'done';return t.waiting_on&&t.waiting_on.length?'wait':'ready'}
@@ -385,10 +395,11 @@ function buildMap(all,show){const by={},kids={};all.forEach(t=>{by[t.id]=t;if(t.
   return glv[id]=deps[id].length?1+Math.max(...deps[id].map(G_)):0};nodes.forEach(t=>G_(t.id));
  const down={};nodes.forEach(t=>deps[t.id].forEach(d=>(down[d]=down[d]||[]).push(t.id)));
  return {by,nodes,deps,down,lv,glv}}
-function mnode(t,dim,lvl,x,y){const cls=(t.status==='todo'||t.status==='paused')?(t.waiting_on&&t.waiting_on.length?'s-waiting':t.ready?'s-ready':'s-'+t.status):'s-'+t.status;
+function mnode(t,dim,lvl,x,y,showPlan){const cls=(t.status==='todo'||t.status==='paused')?(t.waiting_on&&t.waiting_on.length?'s-waiting':t.ready?'s-ready':'s-'+t.status):'s-'+t.status;
  const k=cls.slice(2),sub=stp(k)+(t.status==='in_progress'?`${esc(t.owner||'')} · ${t.progress}%`:t.status==='blocked'?esc(t.blocked_reason||''):k==='waiting'?t.waiting_on.join(', '):'');
- return `<div class="mnode ${cls}${t.assignee==='human'?' human':''}${dim?' nomatch':''}" data-id="${t.id}" onclick="mapClick(event,'${t.id}')"${x!=null?` style="left:${x}px;top:${y}px"`:''}>
- <div class=id>${t.id}${lvl?`<span class=wv>· ${L('Đợt')} ${lvl}</span>`:''}${who(t)}${t.due?dueTag(t):''}${t.parent_id?`<span class=tag>⊂ ${t.parent_id}</span>`:''}</div><div class=t title="${esc(t.title)}">${hl(t.title)}</div>${t.status==='in_progress'?`<div class="m prog"><span class=mt>${sub}</span><div class=bar><i style="width:${t.progress}%"></i></div></div>`:`<div class=m>${sub}</div>`}</div>`}
+ const P=showPlan||t.ext?PLANS.find(p=>p.id===t.plan_id):null,ptip=P?P.id+' '+P.title+(P.repo?' · '+P.repo:''):t.plan_id;
+ return `<div class="mnode ${cls}${t.assignee==='human'?' human':''}${t.ext?' ext':''}${dim?' nomatch':''}" data-id="${t.id}" onclick="mapClick(event,'${t.id}')"${x!=null?` style="left:${x}px;top:${y}px"`:''}${t.ext?` title="${esc(L('Task thuộc plan khác'))}: ${esc(ptip)}"`:''}>
+ <div class=id>${showPlan||t.ext?`<span class="tag xpl" title="${esc(ptip)}">${t.plan_id}</span>`:''}${t.id}${lvl?`<span class=wv>· ${L('Đợt')} ${lvl}</span>`:''}${who(t)}${t.due?dueTag(t):''}${t.parent_id?`<span class=tag>⊂ ${t.parent_id}</span>`:''}</div><div class=t title="${esc(t.title)}">${hl(t.title)}</div>${t.status==='in_progress'?`<div class="m prog"><span class=mt>${sub}</span><div class=bar><i style="width:${t.progress}%"></i></div></div>`:`<div class=m>${sub}</div>`}</div>`}
 const MW=210,MH=76,MGX=64,MGY=12,DH=8;
 /* Xếp 1 chuỗi (kiểu Sugiyama): cột = độ sâu phụ thuộc thật (kể cả task đã xong → mũi tên luôn đi trái → phải);
    task không phụ thuộc ai đặt sát ngay trước task cần nó; cạnh vắt qua nhiều cột đi qua điểm ẩn ở khe từng cột
@@ -422,23 +433,34 @@ function edgesFor(r,ids,M){let g='<defs><marker id=ah viewBox="0 0 8 8" refX=7 r
   const pts=[[a.x+MW,a.y+MH/2]];(r.route[d+'>'+id]||[]).forEach(k=>{const p=r.pos[k];pts.push([p.x,p.y+DH/2],[p.x+MW,p.y+DH/2])});pts.push([b.x-2,b.y+MH/2]);
   let path=`M${pts[0]}`;for(let j=1;j<pts.length;j++){const[x1,y1]=pts[j-1],[x2,y2]=pts[j];
    if(j%2===0){path+=` L${x2},${y2}`;continue}const dx=Math.max(20,(x2-x1)/2);path+=` C${x1+dx},${y1} ${x2-dx},${y2} ${x2},${y2}`}
-  g+=`<path data-a="${d}" data-b="${id}" class="${CLOSED_ST.includes(M.by[d].status)?'sat':''}" d="${path}" marker-end="url(#ah)"/>`}));return g}
+  g+=`<path data-a="${d}" data-b="${id}" class="${CLOSED_ST.includes(M.by[d].status)?'sat':''}${M.by[d].plan_id!==M.by[id].plan_id?' xp':''}" d="${path}" marker-end="url(#ah)"/>`}));return g}
 function renderMap(all,show,wf){const M=buildMap(all,show);MAP=M;
  const match=t=>(!wf||(t.assignee||'agent')===wf)&&tqMatch(t);
- const sig=JSON.stringify([lang,plan,wf,tq,M.nodes.map(t=>[t.id,t.status,t.progress,t.title,t.due_state,t.due,t.owner,t.assignee,t.ready,M.lv[t.id],M.deps[t.id]])]);
+ const sig=JSON.stringify([lang,plan,proj,wf,tq,M.nodes.map(t=>[t.id,t.status,t.progress,t.title,t.due_state,t.due,t.owner,t.assignee,t.ready,t.ext,M.lv[t.id],M.deps[t.id]])]);
  if(sig===mapSig){mapHL(mapCur||mapSel);return}mapSig=sig;
- if(!M.nodes.length){$('#mapBox').innerHTML=`<div class=empty>${L('Chưa có task')}</div>`;return}
- const lanes={};M.nodes.forEach(t=>(lanes[t.plan_id]=lanes[t.plan_id]||[]).push(t));let h='';
- Object.entries(lanes).sort((a,b)=>+b[0].slice(1)-+a[0].slice(1)).forEach(([pid,ts])=>{const P=PLANS.find(p=>p.id===pid);
-  if(!plan)h+=`<div class=lanehd>${pid} ${esc(P?P.title:'')}<span class=muted>${esc(P&&P.repo||'')}</span></div>`;
-  // chuỗi = nhóm task dính nhau qua phụ thuộc (trong cùng plan)
-  const ids=ts.map(t=>t.id),inP=new Set(ids),comp={};let n=0;
-  ids.forEach(i=>{if(i in comp)return;const st=[i];comp[i]=n;while(st.length){const c=st.pop();[...M.deps[c],...(M.down[c]||[])].forEach(x=>{if(inP.has(x)&&!(x in comp)){comp[x]=n;st.push(x)}})}n++});
-  const gs={};ids.forEach(i=>(gs[comp[i]]=gs[comp[i]]||[]).push(i));
-  const chains=Object.values(gs).filter(g=>g.length>1).sort((a,b)=>b.length-a.length||+a[0].slice(1)-+b[0].slice(1)),solo=Object.values(gs).filter(g=>g.length===1).flat();
-  chains.forEach((g,k)=>{const r=layoutChain(g,M);
-   h+=`<div class=chain><div class=ch>${L('Chuỗi')} ${k+1}<span>${g.length} task · ${r.waves} ${L('đợt')}</span></div><div class=canvas style="width:${r.w}px;height:${r.h}px"><svg class=edges width=${r.w} height=${r.h}>${edgesFor(r,g,M)}</svg>`+
-    g.map(i=>{const t=M.by[i];return mnode(t,!match(t),CLOSED_ST.includes(t.status)?0:M.lv[i],r.pos[i].x,r.pos[i].y)}).join('')+'</div></div>'});
+ // chuỗi = nhóm task dính nhau qua phụ thuộc — tính trên MỌI task đang vẽ, kể cả khác plan (task ngoài phạm vi: ext)
+ const ids=M.nodes.map(t=>t.id),comp={};let n=0;
+ ids.forEach(i=>{if(i in comp)return;const st=[i];comp[i]=n;while(st.length){const c=st.pop();[...M.deps[c],...(M.down[c]||[])].forEach(x=>{if(!(x in comp)){comp[x]=n;st.push(x)}})}n++});
+ const gs={};ids.forEach(i=>(gs[comp[i]]=gs[comp[i]]||[]).push(i));
+ // bỏ nhóm toàn task ngoài phạm vi (task trong phạm vi nối với chúng đang bị ẩn, vd. đã xong)
+ const groups=Object.values(gs).filter(g=>g.some(i=>!M.by[i].ext)),pl=i=>M.by[i].plan_id,num=i=>+i.slice(1);
+ const isX=g=>new Set(g.map(pl)).size>1,byLen=(a,b)=>b.length-a.length||num(a[0])-num(b[0]);
+ if(!groups.length){$('#mapBox').innerHTML=`<div class=empty>${L('Chưa có task')}</div>`;return}
+ const chainH=(g,head,xp)=>{const r=layoutChain(g,M);
+  return `<div class=chain><div class=ch>${head}<span>${g.length} task · ${r.waves} ${L('đợt')}${xp?' · '+xp:''}</span></div><div class=canvas style="width:${r.w}px;height:${r.h}px"><svg class=edges width=${r.w} height=${r.h}>${edgesFor(r,g,M)}</svg>`+
+   g.map(i=>{const t=M.by[i];return mnode(t,!match(t),CLOSED_ST.includes(t.status)?0:M.lv[i],r.pos[i].x,r.pos[i].y,!!xp)}).join('')+'</div></div>'};
+ let h='';
+ // 1) chuỗi phụ thuộc chéo plan: gom riêng lên đầu, mỗi ô ghi mã plan
+ const xs=groups.filter(isX).sort(byLen);
+ if(xs.length){h+=`<div class=lanehd>⇄ ${L('Phụ thuộc chéo plan')}<span class=muted>${xs.length} ${L('chuỗi')}</span></div>`;
+  xs.forEach((g,k)=>{const ps=[...new Set(g.map(pl))].sort((a,b)=>num(a)-num(b));
+   h+=chainH(g,`${L('Chuỗi liên plan')} ${k+1}`,ps.map(p=>{const P=PLANS.find(x=>x.id===p);return `<span class="tag xpl" title="${esc(P?P.title+(P.repo?' · '+P.repo:''):'')}">${p}</span>`}).join(' '))})}
+ // 2) phần còn lại theo từng plan như cũ
+ const lanes={};groups.filter(g=>!isX(g)).forEach(g=>(lanes[pl(g[0])]=lanes[pl(g[0])]||[]).push(g));
+ Object.entries(lanes).sort((a,b)=>num(b[0])-num(a[0])).forEach(([pid,gl])=>{const P=PLANS.find(p=>p.id===pid);
+  if(!plan||xs.length)h+=`<div class=lanehd>${pid} ${esc(P?P.title:'')}<span class=muted>${esc(P&&P.repo||'')}</span></div>`;
+  const chains=gl.filter(g=>g.length>1).sort(byLen),solo=gl.filter(g=>g.length===1).flat();
+  chains.forEach((g,k)=>{h+=chainH(g,`${L('Chuỗi')} ${k+1}`)});
   if(solo.length)h+=`<div class=chain><div class=ch>${L('Việc độc lập')}<span>${solo.length} task · ${L('không phụ thuộc ai, không ai chờ — làm lúc nào cũng được')}</span></div><div class=chips>${solo.map(i=>{const t=M.by[i];return mnode(t,!match(t),CLOSED_ST.includes(t.status)?0:M.lv[i])}).join('')}</div></div>`});
  mapCur=null;$('#mapBox').innerHTML=h;
  document.querySelectorAll('#mapBox .mnode').forEach(n=>{n.onmouseenter=()=>mapHL(mapCur=n.dataset.id);n.onmouseleave=()=>mapHL((mapCur=null)||mapSel)});
@@ -503,12 +525,12 @@ $('#ganttBox').addEventListener('wheel',e=>{if(!e.ctrlKey)return;e.preventDefaul
  gZoom(e.deltaY<0?1.25:.8,Math.max(0,e.clientX-box.getBoundingClientRect().left-270))},{passive:false});
 function renderGantt(all,show,wf){
  const M=buildMap(all,show),match=t=>(!wf||(t.assignee||'agent')===wf)&&tqMatch(t);
- const rows=M.nodes.filter(match),box=$('#ganttBox');
+ const rows=M.nodes.filter(t=>!t.ext&&match(t)),box=$('#ganttBox');
  $('#gLeg').innerHTML=legend([['done','Xong',G_COL.done],['in_progress','Đang chạy',G_COL.in_progress],['blocked','Bị chặn',G_COL.blocked],['failed','Lỗi',G_COL.failed],['paused','Tạm dừng',G_COL.paused]])+
   `<span><i style="background:transparent;border:1.5px dashed #b6bdcb"></i>${L('chưa bắt đầu')}</span><span><i style="background:#8a93a6;transform:rotate(45deg);border-radius:2px"></i>${L('Hạn')}</span>`;
  document.querySelectorAll('#gZm button').forEach((b,i)=>b.title=L(['Thu nhỏ','Phóng to'][i])+' · '+L('Ctrl + lăn chuột để thu phóng'));
  document.querySelectorAll('#gRng button').forEach(b=>b.classList.toggle('on',b.dataset.r===gRange));
- const sig=JSON.stringify([lang,plan,wf,tq,gPxH,gRange,gSort,Math.floor(NOW/60),box.clientWidth,rows.map(t=>[t.id,t.status,t.progress,t.title,t.due,t.owner,t.assignee,t.ts])]);
+ const sig=JSON.stringify([lang,plan,proj,wf,tq,gPxH,gRange,gSort,Math.floor(NOW/60),box.clientWidth,rows.map(t=>[t.id,t.status,t.progress,t.title,t.due,t.owner,t.assignee,t.ts])]);
  if(sig===gSig)return;const first=!gSig;gSig=sig;
  if(!rows.length){box.innerHTML=`<div class=empty>${L('Chưa có task')}</div>`;return}
  // khoảng thời gian cần vẽ
@@ -573,12 +595,12 @@ function card(t){const k=stKey(t),cls='s-'+k+(t.assignee==='human'?' human':'');
  <div class=t>${hl(t.title)}</div><div class=m>${stp(k)} ${sub}</div>${t.status==='in_progress'?`<div class=bar><i style="width:${t.progress}%"></i></div>`:''}</div>`}
 function taskLi(x){const i=x.indexOf(' '),id=i>0?x.slice(0,i):x,t=i>0?x.slice(i+1):'',m=t.match(/^([A-Za-z0-9][\w./-]{0,15}):\s*/);
  return `<li title="${esc(x)}"><span class=nid onclick="openT('${esc(id)}')">${esc(id)}</span><span class=ntx>${m?`<span class=nk>${esc(m[1])}</span> `:''}${esc(m?t.slice(m[0].length):t)}</span></li>`}
-async function load(){const r=await fetch('/api/state?done='+($('#showDone').checked||tq?1:0)+(plan?'&plan='+plan:''));const d=await r.json();
+async function load(){const r=await fetch('/api/state?done='+($('#showDone').checked||tq?1:0)+(plan?'&plan='+plan:proj?'&project='+encodeURIComponent(proj):''));const d=await r.json();
  PLANS=d.plans;renderSide();
- const cp=d.plans.find(p=>p.id===plan);
- $('#phead').innerHTML=cp?`<b class=pt onclick="openP('${cp.id}')" title="${esc(L('Chi tiết plan'))} (i)">${cp.id} ${esc(cp.title)}</b><span class=muted>${esc(cp.repo||'')} · ${cp.counts.done||0}/${cp.total} ${L('xong')}${cp.status!=='active'?' · '+L('đã đóng'):''}</span><button class="pinfo${openPlan===cp.id?' on':''}" onclick="openP('${cp.id}')" title="${esc(L('Chi tiết plan'))}: ${esc(L('Mục tiêu, bối cảnh, tài liệu liên quan'))} (i)" aria-label="${esc(L('Chi tiết plan'))}">ⓘ</button>`:`<b>${L('Tất cả task đang mở')}</b>`;
+ const cp=d.plans.find(p=>p.id===plan),pp=proj&&!plan?d.plans.filter(p=>p.status==='active'&&(p.repo||'-')===proj):null;
+ $('#phead').innerHTML=pp?`<b>${esc(proj)}</b><span class=muted>${pp.length} plan · ${pp.reduce((a,p)=>a+(p.counts.done||0),0)}/${pp.reduce((a,p)=>a+p.total,0)} ${L('xong')}</span>`:cp?`<b class=pt onclick="openP('${cp.id}')" title="${esc(L('Chi tiết plan'))} (i)">${cp.id} ${esc(cp.title)}</b><span class=muted>${esc(cp.repo||'')} · ${cp.counts.done||0}/${cp.total} ${L('xong')}${cp.status!=='active'?' · '+L('đã đóng'):''}</span><button class="pinfo${openPlan===cp.id?' on':''}" onclick="openP('${cp.id}')" title="${esc(L('Chi tiết plan'))}: ${esc(L('Mục tiêu, bối cảnh, tài liệu liên quan'))} (i)" aria-label="${esc(L('Chi tiết plan'))}">ⓘ</button>`:`<b>${L('Tất cả task đang mở')}</b>`;
  const R=d.report,c=R.counts;$('#kpis').innerHTML=`<span><b>${R.total}</b> ${L('task')}</span><span><b>${c.in_progress||0}</b> ${L('chạy')}</span><span><b>${(c.blocked||0)+(c.failed||0)}</b> ${L('chặn/lỗi')}</span><span><b>${R.pct_done}%</b> ${L('xong')}</span>`;
- const show=$('#showDone').checked||!!tq,wf=$('#who').value,leaves=d.tasks.filter(t=>!t.has_children&&(show||!['done','cancelled'].includes(t.status))&&(!wf||(t.assignee||'agent')===wf)&&tqMatch(t));
+ const show=$('#showDone').checked||!!tq,wf=$('#who').value,leaves=d.tasks.filter(t=>!t.ext&&!t.has_children&&(show||!['done','cancelled'].includes(t.status))&&(!wf||(t.assignee||'agent')===wf)&&tqMatch(t));
  if(d.now)NOW=d.now;
  if(bview==='map')renderMap(d.tasks,show,wf);else if(bview==='gantt')renderGantt(d.tasks,show,wf);else $('#board').innerHTML=COLS.map(([k,n])=>{const ts=leaves.filter(t=>colOf(t)===k);return `<div class=col><h3>${L(n)}<span>${ts.length}</span></h3>${ts.map(card).join('')}</div>`}).join('');
  $('#att').innerHTML=(R.attention.length?alHtml(R.attention):`<li class=muted style="border:0;padding:0">${L('Không có')}</li>`)+(R.next_parallel_batch.length?`<li class=nx><div class=h><span class="tag blue">${L('Agent giao tiếp được ngay')}</span></div><ul class=nxl>${R.next_parallel_batch.map(taskLi).join('')}</ul></li>`:'');
@@ -604,18 +626,20 @@ function renderSide(){const match=p=>!sq||(p.id+' '+p.title+' '+(p.repo||'')).to
  const xs=act.filter(p=>match(p)&&(sf==='all'||(sf==='open'&&!pDone(p))||(sf==='run'&&nRun(p))||(sf==='att'&&nAtt(p))||(sf==='due'&&nDue(p))));
  const groups={};xs.forEach(p=>(groups[p.repo||'-']=groups[p.repo||'-']||[]).push(p));
  const gl=Object.entries(groups).sort((a,b)=>Math.max(...b[1].map(p=>+p.id.slice(1)))-Math.max(...a[1].map(p=>+p.id.slice(1))));
- let h=`<div class="pall ${plan?'':'on'}" onclick="setPlan('')"><span>${L('Tất cả task đang mở')}</span><span class=muted>${open}</span></div>`;
+ let h=`<div class="pall ${plan||proj?'':'on'}" onclick="setPlan('')"><span>${L('Tất cả task đang mở')}</span><span class=muted>${open}</span></div>`;
+ // bấm tên project = xem mọi task của project đó; bấm ▸/▾ = thu gọn / mở nhóm
  h+=gl.map(([g,ps])=>{const a=ps.reduce((s,p)=>s+nAtt(p),0),c=shut[g]&&!sq&&!ps.some(p=>p.id===plan);
-  return `<div class=grp><div class=gh onclick="toggleGrp('${esc(g)}')"><span>${c?'▸':'▾'} ${esc(g)}</span><span>${a?`<span class="tag err">${a}</span> `:''}${ps.length}</span></div>${c?'':ps.map(plRow).join('')}</div>`}).join('')
+  return `<div class=grp><div class="gh${proj===g&&!plan?' on':''}" data-g="${esc(g)}" onclick="setProj(this.dataset.g)" title="${esc(L('Xem mọi task của project'))}: ${esc(g)}"><span><span class=car onclick="event.stopPropagation();toggleGrp(this.closest('.gh').dataset.g)" title="${esc(L('Thu gọn'))}">${c?'▸':'▾'}</span> ${esc(g)}</span><span>${a?`<span class="tag err">${a}</span> `:''}${ps.length}</span></div>${c?'':ps.map(plRow).join('')}</div>`}).join('')
   ||`<div class=muted style="padding:8px 4px">${L('Không có plan khớp')}</div>`;
  if(closed.length)h+=`<div class=sclosed onclick="showClosed=!showClosed;renderSide()">${showClosed||sq?'▾':'▸'} ${L('Đã đóng')} (${closed.length})</div>`+(showClosed||sq?closed.map(plRow).join(''):'');
  $('#sideList').innerHTML=h;
  document.querySelectorAll('#sflt button').forEach(b=>b.classList.toggle('on',b.dataset.f===sf));
- const cp=PLANS.find(p=>p.id===plan);$('#sideCur').textContent=cp?cp.id+' '+cp.title.slice(0,40):L('Tất cả task đang mở')}
+ const cp=PLANS.find(p=>p.id===plan);$('#sideCur').textContent=cp?cp.id+' '+cp.title.slice(0,40):proj||L('Tất cả task đang mở')}
 $('#sq').oninput=e=>{sq=e.target.value.trim().toLowerCase();renderSide()};
 document.querySelectorAll('#sflt button').forEach(b=>b.onclick=()=>{sf=b.dataset.f;localStorage.setItem('atSideF',sf);renderSide()});
 if(localStorage.getItem('atSideCollapsed'))$('#shell').classList.add('collapsed');
-function setPlan(p){plan=p===plan?'':p;history.replaceState(null,'',plan?'?plan='+plan:'/');refresh()}
+function setPlan(p){plan=p===plan?'':p;proj='';history.replaceState(null,'',plan?'?plan='+plan:'/');refresh()}
+function setProj(g){proj=proj===g&&!plan?'':g;plan='';history.replaceState(null,'',proj?'?project='+encodeURIComponent(proj):'/');refresh()}
 async function openT(id){openTask=id;openPlan=null;PD=null;markPinfo();renderT(id,true)}
 /* ───────── Drawer chi tiết plan: dùng chung khung #panel với task (mỗi lúc một drawer) ───────── */
 let openPlan=null;
@@ -753,7 +777,8 @@ const KGRP={key:['started','milestone','done','failed','blocked','paused','statu
  end:['done','failed','blocked','paused'],note:['note','status','edited','plan_status','alert','alert_resolved']};
 const KCLS={done:'ok',failed:'err',blocked:'warn',paused:'warn',milestone:'blue',started:'blue'};
 let logData=[];
-async function loadLog(){logData=await (await fetch('/api/events?limit=500'+(plan?'&plan='+plan:''))).json();renderLog()}
+async function loadLog(){logData=await (await fetch('/api/events?limit='+(proj&&!plan?2000:500)+(plan?'&plan='+plan:''))).json();
+ if(proj&&!plan){const ps=projPlans();logData=logData.filter(e=>ps.has(e.plan)).slice(0,500)}renderLog()}
 function renderLog(){const k=$('#logKind').value,q=$('#logQ').value.trim().toLowerCase();
  const rows=logData.filter(e=>(k==='all'||KGRP[k].includes(e.kind))&&(!q||[e.task,e.title,e.message,e.actor,e.plan].join(' ').toLowerCase().includes(q)));
  $('#logCnt').textContent=`${rows.length} / ${logData.length} ${L('sự kiện gần nhất')}`;

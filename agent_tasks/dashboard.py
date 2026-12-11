@@ -14,15 +14,75 @@ from agent_tasks import core  # noqa: E402
 HTML = (Path(__file__).resolve().parent / "dashboard.html").read_text(encoding="utf-8")
 
 
-def state(plan: str | None, show_done: bool = False) -> dict:
+def _project_report(con, plan_ids: set[str]) -> dict:
+    """Báo cáo gộp cho một project (= các plan đang mở cùng repo): lọc lại báo cáo toàn bộ theo plan."""
+    rep = core.report(con, None)
+    leaves = [t for t in core.list_tasks(con, active_only=True) if t["plan_id"] in plan_ids and not t["has_children"]]
+    ids = {t["id"] for t in leaves}
+    cnt: dict[str, int] = {}
+    for t in leaves:
+        cnt[t["status"]] = cnt.get(t["status"], 0) + 1
+    tid = lambda s: s.split(" ", 1)[0]  # noqa: E731 — "T12 tiêu đề" → "T12"
+    return {**rep, "plan": "PROJECT", "total": len(leaves), "counts": cnt,
+            "pct_done": round(100 * cnt.get("done", 0) / len(leaves)) if leaves else 0,
+            "in_progress": [x for x in rep["in_progress"] if x["id"] in ids],
+            "attention": [a for a in rep["attention"] if a.get("plan") in plan_ids or a.get("task") in ids],
+            "next_parallel_batch": [x for x in rep["next_parallel_batch"] if tid(x) in ids],
+            "human_ready": [x for x in rep["human_ready"] if tid(x) in ids],
+            "waiting_on_deps": sum(1 for t in leaves if t["status"] in ("todo", "paused") and t.get("waiting_on"))}
+
+
+def _linked_outside(con, tasks: list[dict], scope: set[str]) -> list[dict]:
+    """Task NGOÀI phạm vi đang xem nhưng nối phụ thuộc (hai chiều) với task trong phạm vi — để view Sơ đồ
+    vẽ được phụ thuộc chéo plan. Phụ thuộc vào task cha ngoài phạm vi = kéo theo các task lá của nó."""
+    have = {int(t["id"][1:]) for t in tasks}
+    if not have:
+        return []
+    q = ",".join("?" * len(have))
+    ids = {r[0] for r in con.execute(f"SELECT depends_on FROM deps WHERE task_id IN ({q})", list(have))}
+    ids |= {r[0] for r in con.execute(f"SELECT task_id FROM deps WHERE depends_on IN ({q})", list(have))}
+    ids -= have
+    todo, out = list(ids), set()
+    while todo:  # task cha → mọi task con (lá) của nó
+        i = todo.pop()
+        if i in out or i in have:
+            continue
+        out.add(i)
+        todo += [r[0] for r in con.execute("SELECT id FROM tasks WHERE parent_id=?", (i,))]
+    if not out:
+        return []
+    rows = con.execute(f"SELECT * FROM tasks WHERE id IN ({','.join('?' * len(out))})", list(out)).fetchall()
+    ext = [core.task_dict(con, r) for r in rows]
+    for t in ext:  # cùng phạm vi (vd. task đã xong bị lọc khỏi danh sách) thì không tính là "ngoài"
+        t["ext"] = t["plan_id"] not in scope
+    return ext
+
+
+def state(plan: str | None, show_done: bool = False, project: str | None = None) -> dict:
     con = core.connect()
     try:
         plans = core.list_plans(con, include_closed=True)
         # xem tất cả: task của các plan đang mở; task xong/huỷ chỉ gửi khi tick "hiện task xong"
         tasks = core.list_tasks(con, plan) if plan else core.list_tasks(
             con, status=list(core.OPEN) + (list(core.CLOSED) if show_done else []), active_only=True)
-        rep = core.report(con, plan)
-        nxt = {t["id"] for t in core.ready_tasks(con, plan, limit=50, include_human=True)["parallel_batch"]}
+        pids = {plan} if plan else set()
+        if plan:
+            rep = core.report(con, plan)
+        elif project:
+            # project = nhóm plan đang mở cùng repo (cột trái gom theo p.repo; plan không repo → "-")
+            pids = {p["id"] for p in plans if p["status"] == "active" and (p["repo"] or "-") == project}
+            tasks = [t for t in tasks if t["plan_id"] in pids]
+            rep = _project_report(con, pids)
+        else:
+            rep = core.report(con, None)
+        # task ngoài phạm vi có phụ thuộc chéo (chỉ view Sơ đồ dùng; cột/Gantt bỏ qua cờ ext)
+        if plan or project:
+            tasks += _linked_outside(con, tasks, pids)
+        nxt = {t["id"] for t in core.ready_tasks(con, None if project else plan, limit=50,
+                                                  include_human=True)["parallel_batch"]}
+        for p in {t["plan_id"] for t in tasks if t.get("ext") and t["status"] == "todo"}:
+            # task ngoài plan: nhãn Sẵn sàng theo plan của chính nó
+            nxt |= {x["id"] for x in core.ready_tasks(con, p, limit=50, include_human=True)["parallel_batch"]}
         # mốc thời gian thô (epoch giây) cho view Gantt: c=tạo, s=bắt đầu, f=kết thúc, u=diễn biến cuối
         ids = [int(t["id"][1:]) for t in tasks]
         raw = {r["id"]: r for r in con.execute(
@@ -72,7 +132,7 @@ class H(BaseHTTPRequestHandler):
                 finally:
                     con.close()
             if u.path == "/api/state":
-                return self._send(200, state(q.get("plan") or None, q.get("done") == "1"))
+                return self._send(200, state(q.get("plan") or None, q.get("done") == "1", q.get("project") or None))
             m = re.fullmatch(r"/api/plan/(P?\d+)", u.path)
             if m:
                 con = core.connect()
