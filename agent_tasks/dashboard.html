@@ -78,8 +78,10 @@ aside h2,.panel h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;
 #tip{position:fixed;pointer-events:none;background:#1d2433;color:#fff;font-size:12px;padding:6px 8px;border-radius:6px;display:none;z-index:20;max-width:260px;line-height:1.4}
 .empty{color:var(--mut);padding:24px 0;text-align:center}
 #logView{padding:14px 16px;display:none}
-.logsess{margin-bottom:14px}.logsess h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);margin:0 0 6px}
-#sessions{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:0 16px}
+.pager{display:flex;gap:6px;align-items:center;justify-content:flex-end;margin:10px 0 0;color:var(--mut);font-size:12px}
+.pager button{padding:3px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer;color:var(--ink)}
+.pager button:hover:not(:disabled){background:#f0f3f8}.pager button:disabled{color:#c0c5d0;cursor:default}
+.pager select{padding:2px 6px}
 .logbar{display:flex;gap:10px;align-items:center;margin-bottom:10px}
 .logbar input{flex:0 1 360px;padding:4px 8px;border:1px solid var(--line);border-radius:6px}
 .logt{background:#fff;border:1px solid var(--line);border-radius:8px}.logt tr:hover td{background:#f8f9fb}
@@ -242,13 +244,14 @@ ul.al{list-style:none;padding:0;margin:0}.al>li{border:1px solid var(--line);bor
   </div>
 </section>
 <section id="logView">
-  <div class="logsess"><h2 data-i18n>Phiên agent (24h)</h2><div id="sessions"></div></div>
   <div class="logbar">
     <select id="logKind"><option value="key" data-i18n>Mốc quan trọng</option><option value="all" data-i18n>Tất cả</option><option value="prog" data-i18n>Tiến độ</option><option value="end" data-i18n>Kết thúc / chặn / lỗi</option><option value="note" data-i18n>Ghi chú / điều phối</option></select>
     <input id="logQ" data-i18n-ph placeholder="Lọc theo task, nội dung, người làm…">
     <span class="muted" id="logCnt"></span>
+    <div class="pager" id="logPgTop" style="margin:0 0 0 auto"></div>
   </div>
   <table class="ovt logt" id="logTbl"></table>
+  <div class="pager" id="logPg"></div>
 </section>
 <div id="tip"></div>
 <main id="boardView">
@@ -275,7 +278,7 @@ ul.al{list-style:none;padding:0;margin:0}.al>li{border:1px solid var(--line);bor
 const EN={'Tổng quan':'Overview','Bảng task':'Task board','Nhật ký':'Log','hiện task xong':'show done tasks',
  'Phân bổ trạng thái':'Status breakdown','Burn-up: xong so với tổng phạm vi':'Burn-up: done vs. total scope','Task xong mỗi ngày':'Tasks done per day',
  'Theo plan':'By plan','Theo project':'By project','Cần quyết':'Needs a decision','Đang chạy lâu nhất':'Longest running',
- 'Cần chú ý':'Needs attention','Phiên agent (24h)':'Agent sessions (24h)','Số task lá luỹ kế theo ngày':'Cumulative leaf tasks per day',
+ 'Cần chú ý':'Needs attention','Trang':'Page','trang':'page','Trang đầu':'First page','Trang trước':'Previous page','Trang sau':'Next page','Trang cuối':'Last page','Số task lá luỹ kế theo ngày':'Cumulative leaf tasks per day',
  'Bị chặn, lỗi, tạm dừng, im lặng quá lâu':'Blocked, failed, paused, silent too long','Số task lá theo trạng thái':'Leaf tasks by status',
  'Bảng số liệu':'Data table','Mốc quan trọng':'Key milestones','Tất cả':'All','Tiến độ':'Progress','Kết thúc / chặn / lỗi':'Finished / blocked / failed',
  'Ghi chú / điều phối':'Notes / coordination','Lọc theo task, nội dung, người làm…':'Filter by task, message, agent…',
@@ -606,7 +609,6 @@ async function load(){const r=await fetch('/api/state?done='+($('#showDone').che
  $('#att').innerHTML=(R.attention.length?alHtml(R.attention):`<li class=muted style="border:0;padding:0">${L('Không có')}</li>`)+(R.next_parallel_batch.length?`<li class=nx><div class=h><span class="tag blue">${L('Agent giao tiếp được ngay')}</span></div><ul class=nxl>${R.next_parallel_batch.map(taskLi).join('')}</ul></li>`:'');
  ATT_N=R.attention.length;asideBtn();fitBox();
  $('#humanTodo').innerHTML=(R.human_ready||[]).length?R.human_ready.map(taskLi).join(''):`<li class=muted>${L('Không có việc nào đang chờ Người')}</li>`;
- $('#sessions').innerHTML=d.sessions.map(s=>`<div class=ev><span class="tag ${s.client==='codex'?'ok':'blue'}">${esc(s.client==='codex'?'Codex':s.client==='claude'?'Claude':s.client||'')}</span> <span class=k>${s.session}</span> ${esc(s.repo||'')} <span class=tag>${stName(s.status)}</span> ${s.tasks.join(' ')}<div class=ts>${s.last_seen}</div></div>`).join('')||`<span class=muted>${L('Chưa có')}</span>`;
 
  if(openTask&&!drDirty())renderT(openTask);else if(openPlan&&PD==null)renderP(openPlan)}
 /* ───────── Cột trái ───────── */
@@ -776,18 +778,27 @@ const KIND={created:'tạo',started:'bắt đầu',progress:'tiến độ',miles
 const KGRP={key:['started','milestone','done','failed','blocked','paused','status','note','plan_created','alert','alert_resolved'],prog:['progress','milestone'],
  end:['done','failed','blocked','paused'],note:['note','status','edited','plan_status','alert','alert_resolved']};
 const KCLS={done:'ok',failed:'err',blocked:'warn',paused:'warn',milestone:'blue',started:'blue'};
-let logData=[];
-async function loadLog(){logData=await (await fetch('/api/events?limit='+(proj&&!plan?2000:500)+(plan?'&plan='+plan:''))).json();
- if(proj&&!plan){const ps=projPlans();logData=logData.filter(e=>ps.has(e.plan)).slice(0,500)}renderLog()}
+/* Nhật ký: lấy tối đa 2000 sự kiện gần nhất, lọc ở client, chia trang (mặc định 50 dòng/trang, nhớ lựa chọn) */
+let logData=[],logPage=1,logSize=+localStorage.getItem('atLogSize')||50;
+async function loadLog(){logData=await (await fetch('/api/events?limit=2000'+(plan?'&plan='+plan:''))).json();
+ if(proj&&!plan){const ps=projPlans();logData=logData.filter(e=>ps.has(e.plan))}renderLog()}
+function logGo(p){logPage=p;renderLog();scrollTo({top:0})}
 function renderLog(){const k=$('#logKind').value,q=$('#logQ').value.trim().toLowerCase();
- const rows=logData.filter(e=>(k==='all'||KGRP[k].includes(e.kind))&&(!q||[e.task,e.title,e.message,e.actor,e.plan].join(' ').toLowerCase().includes(q)));
- $('#logCnt').textContent=`${rows.length} / ${logData.length} ${L('sự kiện gần nhất')}`;
+ const all=logData.filter(e=>(k==='all'||KGRP[k].includes(e.kind))&&(!q||[e.task,e.title,e.message,e.actor,e.plan].join(' ').toLowerCase().includes(q)));
+ const np=Math.max(1,Math.ceil(all.length/logSize));logPage=Math.min(Math.max(1,logPage),np);
+ const from=(logPage-1)*logSize,rows=all.slice(from,from+logSize);
+ $('#logCnt').textContent=`${all.length} / ${logData.length} ${L('sự kiện gần nhất')}`;
+ $('#logPg').innerHTML=$('#logPgTop').innerHTML=all.length?`<span>${from+1}–${from+rows.length} / ${all.length}</span>
+  <button onclick="logGo(1)" ${logPage<2?'disabled':''} title="${L('Trang đầu')}">«</button><button onclick="logGo(${logPage-1})" ${logPage<2?'disabled':''} title="${L('Trang trước')}">‹</button>
+  <span>${L('Trang')} ${logPage} / ${np}</span>
+  <button onclick="logGo(${logPage+1})" ${logPage>=np?'disabled':''} title="${L('Trang sau')}">›</button><button onclick="logGo(${np})" ${logPage>=np?'disabled':''} title="${L('Trang cuối')}">»</button>
+  <select onchange="logSize=+this.value;localStorage.setItem('atLogSize',logSize);logPage=1;renderLog()">${[25,50,100,200].map(n=>`<option value=${n}${n===logSize?' selected':''}>${n} / ${L('trang')}</option>`).join('')}</select>`:'';
  let day='';$('#logTbl').innerHTML=`<tr><th style="width:60px">${L('Giờ')}</th><th style="width:260px">${L('Task')}</th><th style="width:110px">${L('Loại')}</th><th>${L('Nội dung')}</th><th style="width:110px">${L('Người')}</th></tr>`+
   (rows.map(e=>{const d=(e.ts||'').slice(0,10);const head=d!==day?(day=d,`<tr class=day><td colspan=5>${d}</td></tr>`):'';
    return head+`<tr${e.task?` style="cursor:pointer" onclick="openT('${e.task}')"`:''}><td class=muted>${(e.ts||'').slice(11)}</td>
    <td><b>${e.task||e.plan||''}</b> ${esc(e.title||'')}</td><td><span class="tag ${KCLS[e.kind]||''}">${L(KIND[e.kind]||e.kind)}</span>${e.progress!=null&&['progress','milestone'].includes(e.kind)?' '+e.progress+'%':''}</td>
    <td>${esc(e.message||'')}</td><td class=muted>${esc(e.actor||'')}</td></tr>`}).join('')||`<tr><td colspan=5 class=empty>${L('Không có sự kiện')}</td></tr>`)}
-$('#logKind').onchange=renderLog;$('#logQ').oninput=renderLog;
+$('#logKind').onchange=$('#logQ').oninput=()=>{logPage=1;renderLog()};
 const tip=$('#tip');function showTip(e,h){tip.innerHTML=h;tip.style.display='block';
  const x=Math.min(e.clientX+12,innerWidth-tip.offsetWidth-8),y=e.clientY+14+tip.offsetHeight>innerHeight?e.clientY-tip.offsetHeight-10:e.clientY+14;
  tip.style.left=x+'px';tip.style.top=y+'px'}
