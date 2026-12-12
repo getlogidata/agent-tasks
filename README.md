@@ -13,7 +13,7 @@ install (clone the repo, download dependencies).
 
 ![Task board with the task detail drawer](docs/images/board-en.png)
 
-![Map view: dependency chains laid out by wave, hovering a task lights up its chain](docs/images/map-en.png)
+![Map view: dependency chains laid out by wave, with chains that cross plans grouped at the top](docs/images/map-en.png)
 
 ![Gantt view: each task on a real timeline, Now line, due dates, tasks not started yet as dashed boxes](docs/images/gantt-en.png)
 

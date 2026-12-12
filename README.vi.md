@@ -13,7 +13,7 @@ Dùng chung cho **nhiều project**, mỗi máy một DB và một dashboard.
 
 ![Bảng task với khung chi tiết task](docs/images/board-vi.png)
 
-![Sơ đồ: chuỗi task phụ thuộc xếp theo đợt, rê chuột vào task để tô sáng cả chuỗi](docs/images/map-vi.png)
+![Sơ đồ: chuỗi task phụ thuộc xếp theo đợt, chuỗi liên plan được gom lên đầu](docs/images/map-vi.png)
 
 ![Gantt: mỗi task trên trục thời gian thật, vạch Bây giờ, hạn chót, task chưa bắt đầu là khung nét đứt](docs/images/gantt-vi.png)
 
