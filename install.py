@@ -295,7 +295,7 @@ def _reinstall():
         print(f"đã khởi động lại dashboard: {r['url']}")
     elif not r["stopped"]:
         print(f"chưa khởi động lại dashboard: {r.get('error')}")
-    print(f"đã cập nhật: {', '.join(done)}. Mở phiên mới để MCP server nạp bản mới.")
+    print(f"đã cập nhật: {', '.join(done)}. Gọi qua tool upgrade_software thì MCP tự nạp bản mới; nếu chưa thấy tool mới: /mcp → Reconnect agent_tasks (hoặc mở phiên mới).")
 
 
 def add(path, name=None, strict=False, marker=False):
