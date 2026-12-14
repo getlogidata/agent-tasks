@@ -298,17 +298,64 @@ def dashboard_open(open_browser: bool = True) -> dict:
 
 
 @mcp.tool()
-def upgrade_software() -> dict:
+async def upgrade_software() -> dict:
     """NÂNG CẤP PHẦN MỀM agent-tasks lên bản mới nhất trên GitHub (git pull + cài lại MCP/hook/skill + khởi động lại
-    dashboard). Dùng khi user nói: "update version agent-tasks", "update agent-tasks", "upgrade agent-tasks", "cập nhật agent-tasks",
-    "nâng cấp agent-tasks", "cài bản mới agent-tasks", "pull agent-tasks mới". KHÔNG dùng để cập nhật trạng thái/tiến
-    độ task (đó là task_progress / task_finish). Sau khi chạy: báo user mở phiên mới để MCP server nạp bản mới."""
-    r = subprocess.run([sys.executable, str(core.ROOT / "install.py"), "update"], cwd=core.ROOT,
-                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+    dashboard + tự nạp lại tool MCP trong phiên này). Dùng khi user nói: "update version agent-tasks", "update agent-tasks",
+    "upgrade agent-tasks", "cập nhật agent-tasks", "nâng cấp agent-tasks", "cài bản mới agent-tasks", "pull agent-tasks mới".
+    KHÔNG dùng để cập nhật trạng thái/tiến độ task (đó là task_progress / task_finish).
+    Sau khi chạy: reloaded=true → tool mới dùng được ngay; reloaded=false → báo user /mcp → reconnect agent_tasks."""
+    import asyncio
+    r = await asyncio.to_thread(subprocess.run, [sys.executable, str(core.ROOT / "install.py"), "update"],
+                                cwd=core.ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                timeout=600)
     out = (r.stdout + ("\n" + r.stderr if r.stderr else "")).strip()
-    return {"ok": r.returncode == 0, "repo": str(core.ROOT), "output": out[-3000:],
-            "next": "Mở phiên Claude/Codex mới (hoặc /mcp → reconnect agent_tasks) để dùng bản mới."
-            if r.returncode == 0 else "Nâng cấp lỗi — xem output (thường do repo có sửa đổi chưa commit hoặc lệch nhánh)."}
+    if r.returncode != 0:
+        return {"ok": False, "repo": str(core.ROOT), "output": out[-3000:],
+                "next": "Nâng cấp lỗi — xem output (thường do repo có sửa đổi chưa commit hoặc lệch nhánh)."}
+    res = {"ok": True, "repo": str(core.ROOT), "output": out[-3000:]}
+    try:
+        res["tools"] = _hot_reload()
+        res["reloaded"] = True
+        try:  # báo client tải lại danh sách tool (Claude Code hỗ trợ tools/list_changed)
+            await mcp.get_context().session.send_tool_list_changed()
+            res["next"] = "Đã nạp bản mới vào MCP server đang chạy — tool mới dùng được ngay trong phiên này."
+        except Exception:
+            res["next"] = ("Đã nạp code mới nhưng không báo được client — nếu chưa thấy tool mới: "
+                           "/mcp → reconnect agent_tasks (hoặc mở phiên mới).")
+    except Exception as e:
+        res["reloaded"] = False
+        res["reload_error"] = f"{type(e).__name__}: {e}"
+        res["next"] = "Không tự nạp lại được — /mcp → reconnect agent_tasks (hoặc mở phiên mới) để dùng bản mới."
+    return res
+
+
+def _hot_reload() -> list[str]:
+    """Nạp lại core + server.py mới vào tiến trình đang chạy, giữ nguyên kết nối stdio với client:
+    chạy server.py mới trong namespace riêng rồi thay bộ tool của server đang chạy bằng bộ tool mới."""
+    import importlib
+    importlib.reload(core)
+    path = Path(__file__).resolve()
+    ns = {"__name__": f"{__package__}._reloaded", "__package__": __package__, "__file__": str(path)}
+    exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), ns)
+    fresh = ns["mcp"]
+    # tool mới gọi mcp.get_context() → phải trỏ về server đang chạy (có phiên của client), giữ nhãn phiên cũ
+    ns.update(mcp=mcp, _SID=_SID, _CLIENT=_CLIENT)
+    mcp._tool_manager._tools = dict(fresh._tool_manager._tools)
+    return sorted(mcp._tool_manager._tools)
+
+
+def _enable_tools_list_changed() -> None:
+    """Khai báo capability tools.listChanged để client chịu nghe thông báo đổi danh sách tool."""
+    try:
+        from mcp.server.lowlevel.server import NotificationOptions
+        low = mcp._mcp_server
+        orig = low.create_initialization_options
+
+        def opts(notification_options=None, experimental_capabilities=None):
+            return orig(notification_options or NotificationOptions(tools_changed=True), experimental_capabilities)
+        low.create_initialization_options = opts
+    except Exception:  # bản mcp khác: bỏ qua, upgrade vẫn chạy, chỉ là phải reconnect tay
+        pass
 
 
 def _end_session() -> None:
@@ -324,6 +371,7 @@ def _end_session() -> None:
 
 
 def main():
+    _enable_tools_list_changed()
     try:
         mcp.run()
     finally:
