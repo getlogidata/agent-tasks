@@ -582,6 +582,155 @@ def _repo_path(con, repo) -> str | None:
     return None
 
 
+# ───────────────────────── project ─────────────────────────
+# Tên project = chuỗi ghi vào cột repo của plan/task/phiên lúc tạo. Nguồn tên khi tạo plan:
+# .agent_tasks.json (name) → config.projects[].name → tên thư mục gốc git. Đổi tên phải sửa cả DB lẫn nguồn đó.
+
+def _short_path(p: Path) -> str:
+    return str(p).replace(str(Path.home()), "~", 1)
+
+
+def _write_marker_name(path: Path, name: str) -> bool:
+    """Sửa name trong .agent_tasks.json ở đúng thư mục path (nếu có). Trả True nếu đã sửa."""
+    m = path / MARKER
+    if not m.is_file():
+        return False
+    try:
+        mk = json.loads(m.read_text(encoding="utf-8") or "{}")
+    except ValueError:
+        mk = {}
+    mk["name"] = name
+    m.write_text(json.dumps(mk, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return True
+
+
+def list_projects(con) -> list[dict]:
+    """Mọi project đã biết: khai báo trong config + tên đang có trong DB (plan/task)."""
+    cfg = load_config()
+    out: dict[str, dict] = {}
+    for pr in cfg["projects"]:
+        p = Path(os.path.expanduser(pr["path"]))
+        name = pr.get("name") or p.name
+        out[name] = {"name": name, "path": _short_path(p), "source": "config", "strict": pr.get("strict", cfg["strict"])}
+    for r in con.execute(
+            "SELECT repo, COUNT(*) n, SUM(status='active') open FROM plans WHERE repo IS NOT NULL GROUP BY repo"):
+        d = out.setdefault(r["repo"], {"name": r["repo"], "path": None, "source": "db"})
+        d["plans"], d["open_plans"] = r["n"], r["open"] or 0
+    for name, d in out.items():
+        d.setdefault("plans", 0)
+        d.setdefault("open_plans", 0)
+        d["open_tasks"] = con.execute(
+            f"SELECT COUNT(*) FROM tasks WHERE repo=? AND status IN ({','.join('?' * len(OPEN))})",
+            (name, *OPEN)).fetchone()[0]
+        if not d["path"]:
+            rp = _repo_path(con, name)
+            d["path"] = _short_path(Path(rp)) if rp else None
+    return sorted(out.values(), key=lambda x: x["name"].lower())
+
+
+def add_project(con, name: str, path: str | None = None, marker: bool = False, strict: bool | None = None) -> dict:
+    """Tạo (khai báo) project: gắn tên cho thư mục path. marker=True → ghi .agent_tasks.json trong thư mục
+    (commit được cho cả team); mặc định ghi vào config của máy này. Cùng path đã khai báo → thay tên/strict."""
+    name = (name or "").strip()
+    if not name:
+        raise TaskError("thiếu tên project")
+    p = Path(os.path.realpath(os.path.expanduser(path or os.getcwd())))
+    if not p.is_dir():
+        raise TaskError(f"không có thư mục {p}")
+    cfg = load_config()
+    for pr in cfg["projects"]:
+        q = Path(os.path.realpath(os.path.expanduser(pr["path"])))
+        if q != p and (pr.get("name") or q.name) == name:
+            raise TaskError(f"tên '{name}' đã dùng cho {_short_path(q)} — chọn tên khác hoặc project_rename")
+    if marker:
+        m = p / MARKER
+        mk = {}
+        if m.is_file():
+            try:
+                mk = json.loads(m.read_text(encoding="utf-8") or "{}")
+            except ValueError:
+                mk = {}
+        mk["name"] = name
+        if strict is not None:
+            mk["strict"] = strict
+        m.write_text(json.dumps(mk, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        where = str(m)
+    else:
+        old = next((x for x in cfg["projects"]
+                    if Path(os.path.realpath(os.path.expanduser(x["path"]))) == p), None)
+        cfg["projects"] = [x for x in cfg["projects"] if x is not old]
+        entry = {"name": name, "path": _short_path(p)}
+        if strict is not None:
+            entry["strict"] = strict
+        elif old and "strict" in old:
+            entry["strict"] = old["strict"]
+        cfg["projects"].append(entry)
+        save_config(cfg)
+        where = str(CONFIG_PATH)
+    eff = resolve_project(str(p))
+    res = {"ok": True, "name": name, "path": _short_path(p), "saved_to": where,
+           "effective_name": eff["name"] if eff else None}
+    if eff and eff["name"] != name:
+        res["warning"] = (f"thư mục này đang nhận tên '{eff['name']}' từ {MARKER} (ưu tiên hơn config) — "
+                          f"dùng marker=true hoặc project_rename để đổi")
+    elif eff and eff["path"] != str(p):
+        res["warning"] = f"thư mục con của project '{eff['name']}' ({eff['path']})"
+    return res
+
+
+def rename_project(con, old: str, new: str, merge: bool = False, actor: str | None = None,
+                   path: str | None = None) -> dict:
+    """Đổi tên project: sửa repo của mọi plan/task/phiên trong DB + tên trong config / .agent_tasks.json để
+    plan tạo sau cũng mang tên mới. new đã có plan → lỗi, trừ khi merge=True (gộp vào project đó)."""
+    old, new = (old or "").strip(), (new or "").strip()
+    if not old or not new:
+        raise TaskError("thiếu tên cũ hoặc tên mới")
+    if old == new:
+        raise TaskError("tên mới trùng tên cũ")
+    cfg = load_config()
+    in_db = con.execute("SELECT 1 FROM plans WHERE repo=? UNION SELECT 1 FROM tasks WHERE repo=? LIMIT 1",
+                        (old, old)).fetchone()
+    entries = [x for x in cfg["projects"]
+               if (x.get("name") or Path(os.path.expanduser(x["path"])).name) == old]
+    if path:  # thư mục chỉ định: phải đang mang tên old
+        pr = resolve_project(os.path.expanduser(path), cfg)
+        if not pr or pr["name"] != old:
+            raise TaskError(f"thư mục {path} không thuộc project '{old}' (đang là {pr['name'] if pr else 'không có'})")
+        path = pr["path"]
+    else:
+        path = _repo_path(con, old)
+    if not (in_db or entries or path):
+        raise TaskError(f"không có project '{old}' (xem project_list; project chưa có plan thì truyền path)")
+    clash = con.execute("SELECT 1 FROM plans WHERE repo=? LIMIT 1", (new,)).fetchone() or any(
+        (x.get("name") or Path(os.path.expanduser(x["path"])).name) == new for x in cfg["projects"])
+    if clash and not merge:
+        raise TaskError(f"đã có project '{new}' — truyền merge=true nếu muốn gộp '{old}' vào đó")
+    changed = []
+    with tx(con):
+        plan_ids = [r[0] for r in con.execute("SELECT id FROM plans WHERE repo=?", (old,))]
+        n_plans = con.execute("UPDATE plans SET repo=?, updated_at=? WHERE repo=?", (new, now(), old)).rowcount
+        n_tasks = con.execute("UPDATE tasks SET repo=? WHERE repo=?", (new, old)).rowcount
+        con.execute("UPDATE sessions SET repo=? WHERE repo=?", (new, old))
+        for p in plan_ids:
+            _event(con, None, p, "project_renamed", f"{old} → {new}", actor=actor)
+    for x in entries:
+        x["name"] = new
+    if entries:
+        save_config(cfg)
+        changed.append(str(CONFIG_PATH))
+    if path and _write_marker_name(Path(path), new):
+        changed.append(str(Path(path) / MARKER) + " (nhớ commit)")
+    elif path and not entries:
+        # tên đang lấy theo thư mục gốc git → khai báo vào config để giữ tên mới
+        cfg["projects"].append({"name": new, "path": _short_path(Path(path))})
+        save_config(cfg)
+        changed.append(str(CONFIG_PATH) + " (khai báo mới)")
+    return {"ok": True, "old": old, "new": new, "merged": bool(clash), "plans": n_plans, "tasks": n_tasks,
+            "path": _short_path(Path(path)) if path else None, "updated": changed,
+            **({} if path else {"warning": "không tìm thấy thư mục của project — plan mới tạo từ thư mục đó có thể "
+                                           "vẫn mang tên cũ; dùng project_add(name, path) để gắn"})}
+
+
 # ───────────────────────── plan / task ─────────────────────────
 
 def create_plan(con, title, goal=None, source=None, repo=None, tasks=None, actor=None, context=None,
@@ -1067,6 +1216,9 @@ def update_plan(con, plan_id, actor=None, **f) -> dict:
         if f.get("due") is not None:
             sets.append("due_at=?")
             vals.append(parse_due(f["due"]))
+        if f.get("repo") is not None and (f["repo"] or None) != r["repo"]:
+            # chuyển plan sang project khác: task đang theo project của plan đi theo
+            con.execute("UPDATE tasks SET repo=? WHERE plan_id=? AND repo IS ?", (f["repo"] or None, r["id"], r["repo"]))
         if sets:
             con.execute(f"UPDATE plans SET {','.join(sets)}, updated_at=? WHERE id=?", (*vals, now(), r["id"]))
             _event(con, None, r["id"], "plan_edited", ", ".join(k for k, v in f.items() if v is not None), actor=actor)

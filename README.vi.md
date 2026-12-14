@@ -155,5 +155,6 @@ SessionEnd (task dở → paused).
 - Đổi chỗ thư mục code ⇒ chạy lại `install.py` (đường dẫn hook/MCP/skill là tuyệt đối). Sửa code thì không cần.
 - DB là riêng từng máy. Chuyển máy: copy `~/.local/share/agent_tasks/tasks.db` khi không có phiên Claude nào chạy.
 - Nhiều project dùng chung một DB/dashboard; plan và task mang tên project (`repo`) để lọc.
+- Quản lý project qua MCP: `project_list`, `project_add` (gắn tên cho thư mục; `marker=true` ghi `.agent_tasks.json`), `project_rename` (đổi tên cả plan/task cũ + config/marker; `merge=true` để gộp), `plan_update(repo=…)` chuyển một plan sang project khác.
 - Gỡ: `python3 install.py uninstall` (giữ config + DB). Bỏ một project: `install.py remove <path>` hoặc xoá `.agent_tasks.json`.
 - Chạy dashboard ở foreground (để gỡ lỗi): `uv run --project . agent-tasks-dashboard`; log ở `dashboard.log` trong thư mục dữ liệu.

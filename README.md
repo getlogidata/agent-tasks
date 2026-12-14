@@ -156,5 +156,6 @@ SessionEnd (unfinished tasks → paused).
 - Moved the code folder? Re-run `install.py` (hook/MCP/skill paths are absolute). Editing the code needs no reinstall.
 - The DB is per machine. To move machines, copy `~/.local/share/agent_tasks/tasks.db` while no Claude session is running.
 - Many projects share one DB/dashboard; plans and tasks carry the project name (`repo`) for filtering.
+- Manage projects over MCP: `project_list`, `project_add` (name a folder; `marker=true` writes `.agent_tasks.json`), `project_rename` (renames existing plans/tasks + config/marker; `merge=true` to merge), `plan_update(repo=…)` moves one plan to another project.
 - Uninstall: `python3 install.py uninstall` (keeps config + DB). Drop one project: `install.py remove <path>` or delete `.agent_tasks.json`.
 - Run the dashboard in the foreground (to debug): `uv run --project . agent-tasks-dashboard`; its log is `dashboard.log` in the data folder.

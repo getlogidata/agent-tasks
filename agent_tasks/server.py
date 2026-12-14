@@ -157,11 +157,35 @@ def plan_get(plan_id: str) -> dict:
 @mcp.tool()
 def plan_update(plan_id: str, title: str | None = None, goal: str | None = None, context: str | None = None,
                 source: str | None = None, docs: list[str] | None = None, add_docs: list[str] | None = None,
-                due: str | None = None, agent: str = "main") -> dict:
+                due: str | None = None, repo: str | None = None, agent: str = "main") -> dict:
     """Sửa thông tin plan: title, goal (mục tiêu), context (bối cảnh), source (file plan gốc);
-    docs = thay toàn bộ tài liệu liên quan, add_docs = thêm vào; due = deadline cả plan. "" = xoá trường đó."""
+    docs = thay toàn bộ tài liệu liên quan, add_docs = thêm vào; due = deadline cả plan. "" = xoá trường đó.
+    repo = chuyển plan sang project khác (task của plan đi theo). Đổi tên cả project thì dùng project_rename."""
     return _run(core.update_plan, plan_id, agent, title=title, goal=goal, context=context, source=source,
-                docs=docs, add_docs=add_docs, due=due)
+                docs=docs, add_docs=add_docs, due=due, repo=repo)
+
+
+@mcp.tool()
+def project_list() -> list[dict] | dict:
+    """Danh sách project: tên, thư mục, nguồn tên (config | db), số plan/plan mở/task mở.
+    Tên project lấy theo: .agent_tasks.json (name) → config.projects[].name → tên thư mục gốc git."""
+    return _run(core.list_projects)
+
+
+@mcp.tool()
+def project_add(name: str, path: str | None = None, marker: bool = False, strict: bool | None = None) -> dict:
+    """Tạo/khai báo project: gắn tên cho thư mục path (mặc định thư mục hiện tại) để plan tạo từ đó mang tên này.
+    marker=false (mặc định): ghi config của máy này; marker=true: ghi .agent_tasks.json trong thư mục (commit cho cả
+    team). Thư mục đã khai báo → thay tên (KHÔNG đổi plan cũ — đổi tên cả plan cũ dùng project_rename)."""
+    return _run(core.add_project, name, path, marker, strict)
+
+
+@mcp.tool()
+def project_rename(old: str, new: str, merge: bool = False, path: str | None = None, agent: str = "main") -> dict:
+    """Đổi tên project: sửa mọi plan/task/phiên đang mang tên old + tên trong config / .agent_tasks.json để plan
+    tạo sau cũng mang tên mới. new đã tồn tại → lỗi, trừ khi merge=true (gộp vào project đó).
+    path = thư mục của project (chỉ cần khi project chưa có plan/phiên nào nên không tự tìm ra thư mục)."""
+    return _run(core.rename_project, old, new, merge, agent, path)
 
 
 @mcp.tool()
