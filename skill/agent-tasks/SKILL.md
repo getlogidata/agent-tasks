@@ -1,6 +1,6 @@
 ---
 name: agent-tasks
-description: Quy trình bắt buộc quản lý task qua MCP agent_tasks (mọi project đã bật agent_tasks — có khối [agent_tasks] đầu phiên) — lập plan từ research/plan thành task có phụ thuộc/task con/scope, chọn task chạy song song, nhận task, báo tiến độ ở mốc, kết thúc task, giao subagent, báo cáo. Dùng khi có plan/research cần triển khai, khi user nói "lên task", "chia task", "chạy song song", "làm task T..", "báo cáo tiến độ", "task nào tiếp", hoặc trước khi bắt đầu sửa code thuộc một plan. Cũng dùng khi user nói "update version agent-tasks", "update/upgrade/cập nhật/nâng cấp agent-tasks" — đó là NÂNG CẤP PHẦN MỀM (gọi upgrade_software), không phải cập nhật trạng thái task.
+description: Quy trình bắt buộc quản lý task qua MCP agent_tasks (mọi project đã bật agent_tasks — có khối [agent_tasks] đầu phiên) — lập plan từ research/plan thành task có phụ thuộc/task con/scope, chọn task chạy song song, nhận task, báo tiến độ ở mốc, kết thúc task, giao subagent, báo cáo; xem/tạo/đổi tên project, chuyển plan sang project khác. Dùng khi có plan/research cần triển khai, khi user nói "lên task", "chia task", "chạy song song", "làm task T..", "báo cáo tiến độ", "task nào tiếp", hoặc trước khi bắt đầu sửa code thuộc một plan. Cũng dùng khi user nói "update version agent-tasks", "update/upgrade/cập nhật/nâng cấp agent-tasks" — đó là NÂNG CẤP PHẦN MỀM (gọi upgrade_software), không phải cập nhật trạng thái task.
 ---
 
 # agent-tasks
@@ -13,11 +13,19 @@ tên thư mục gốc của repo (gốc git), cũng là giá trị mặc định
 
 | User nói | Nghĩa | Làm |
 |---|---|---|
-| "**update version agent-tasks**", "update / upgrade / cập nhật / nâng cấp **agent-tasks**", "cài bản mới agent-tasks", "pull agent-tasks mới" | Nâng cấp phần mềm | `upgrade_software` → báo kết quả + nhắc mở phiên mới. Không đụng task nào |
+| "**update version agent-tasks**", "update / upgrade / cập nhật / nâng cấp **agent-tasks**", "cài bản mới agent-tasks", "pull agent-tasks mới" | Nâng cấp phần mềm | `upgrade_software` → báo kết quả. `reloaded=true` ⇒ tool mới dùng được ngay; không có `reloaded` / `reloaded=false` ⇒ nhắc user `/mcp` → Reconnect `agent_tasks` (hoặc mở phiên mới). Không đụng task nào |
 | "cập nhật **task T12**", "update tiến độ", "cập nhật trạng thái", "báo cáo task" | Trạng thái task | `task_progress` / `task_finish` / `task_set_status` / `report` (nhiều task ⇒ `task_batch`) |
 
 Dấu hiệu: có tên phần mềm `agent-tasks` (có gạch nối) và không kèm mã task/plan ⇒ nâng cấp. Không chắc ⇒ hỏi 1 câu.
 Không có tool `upgrade_software` (bản cũ) ⇒ chạy `python3 <thư mục repo agent-tasks>/install.py update`.
+
+### Tool nhắc trong skill nhưng phiên chưa có
+
+Skill có thể mới hơn MCP server của phiên (skill cập nhật ngay khi cài lại, MCP server chỉ nạp lúc kết nối).
+Bất kỳ tool agent_tasks nào skill nhắc tới mà ToolSearch không tìm thấy / gọi báo không có tool ⇒ **dừng thao tác đó,
+KHÔNG làm vòng (sửa DB, config.json, file của agent-tasks bằng tay)**, báo user 1 câu:
+"MCP agent_tasks trong phiên này là bản cũ, chưa có `<tên tool>` — gõ `/mcp` → chọn `agent_tasks` → Reconnect (hoặc
+mở phiên mới), rồi bảo tôi làm lại." Reconnect rồi vẫn thiếu ⇒ máy đang ở bản cũ: gọi `upgrade_software` rồi thử lại.
 
 ## 1. Lập plan (từ research / plan / spec)
 
@@ -45,6 +53,20 @@ Không có tool `upgrade_software` (bản cũ) ⇒ chạy `python3 <thư mục r
    - `docs` = tài liệu liên quan của cả plan (file .md, thư mục kết thúc bằng `/`, link) — ngoài `source`.
    Plan cũ thiếu thông tin / có quyết định mới → `plan_update(plan_id, goal=…, context=…, add_docs=[…])`; xem lại bằng `plan_get`.
 4. Báo user ngắn: số task, các đợt song song (`waves`), đợt đầu nên giao.
+
+## 1b. Project (nhóm plan theo `repo`)
+
+Tên project lấy theo: `.agent_tasks.json` (`name`) → `config.projects[].name` → tên thư mục gốc git; được ghi cứng vào
+`repo` của plan/task lúc tạo.
+
+| User nói | Làm |
+|---|---|
+| "có những project nào", "liệt kê project" | `project_list` |
+| "tạo project X cho thư mục …", "đặt tên project …" | `project_add(name, path)` (`marker=true` nếu muốn ghi `.agent_tasks.json` để commit cho cả team) |
+| "đổi tên project A thành B" | `project_rename(old, new)` — đổi cả plan/task cũ + config/marker. Trùng tên có sẵn ⇒ hỏi user có gộp không rồi `merge=true` |
+| "chuyển plan P3 sang project X" | `plan_update(plan_id, repo="X")` (task của plan đi theo) |
+
+`project_add` trên thư mục đã có tên chỉ đổi tên cho plan tạo SAU; muốn đổi cả plan cũ ⇒ `project_rename`.
 
 ## 2. Thực thi một task
 
