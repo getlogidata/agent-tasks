@@ -337,7 +337,7 @@ let plan=new URLSearchParams(location.search).get('plan')||'',openTask=null;
 let proj=plan?'':new URLSearchParams(location.search).get('project')||'';
 const projPlans=()=>new Set(PLANS.filter(p=>p.status==='active'&&(p.repo||'-')===proj).map(p=>p.id));
 const COLS=[['wait','Chờ phụ thuộc'],['ready','Sẵn sàng'],['in_progress','Đang chạy'],['attn','Chặn / Lỗi / Tạm dừng'],['done','Xong']];
-function colOf(t){if(t.status==='in_progress')return'in_progress';if(['blocked','failed','paused'].includes(t.status))return t.status==='paused'&&t.ready?'ready':'attn';
+function colOf(t){if(t.status==='in_progress')return'in_progress';if(['blocked','failed','paused'].includes(t.status))return'attn';
  if(t.status==='done'||t.status==='cancelled')return'done';return t.waiting_on&&t.waiting_on.length?'wait':'ready'}
 /* Ai làm: 👤 Người / 🤖 AI Agent */
 const WHO={human:['👤','Người'],agent:['🤖','AI Agent']};
