@@ -195,7 +195,7 @@ svg.edges path.xp{stroke:#9b7ddb;stroke-width:1.8}svg.edges path.xp.sat{stroke:#
 ul.al{list-style:none;padding:0;margin:0}.al>li{border:1px solid var(--line);border-left:3px solid var(--gray);border-radius:6px;padding:6px 8px;margin-bottom:6px;font-size:12px}
 .al>li.k-failed{border-left-color:var(--red)}.al>li.k-blocked{border-left-color:var(--amber)}.al>li.k-stale{border-left-color:#a12d2d}
 .al>li.k-overdue{border-left-color:var(--red)}.al>li.k-paused{border-left-color:var(--violet)}.al>li.k-custom{border-left-color:var(--blue)}
-.al .h{display:flex;align-items:center;gap:5px;margin-bottom:3px}.al .h a{font-weight:600;cursor:pointer;color:var(--ink)}
+.al .h{display:flex;align-items:center;gap:5px;margin-bottom:3px;min-width:0}.al .h>*{white-space:nowrap;flex-shrink:0}.al .h>.muted{flex-shrink:1;overflow:hidden;text-overflow:ellipsis}.al .h a{font-weight:600;cursor:pointer;color:var(--ink)}
 .al .h .sp{margin-left:auto}.al .r{display:grid;grid-template-columns:78px 1fr;gap:4px;margin-top:1px}.al .r b{color:var(--mut);font-weight:600}
 .alx{border:1px solid var(--line);background:#fff;border-radius:5px;padding:0 7px;font-size:11px;cursor:pointer;color:var(--mut)}
 .alx:hover{color:var(--green);border-color:#bfe5cc;background:#e6f6ec}.al .nx{border-left-color:#5aa0ff}
@@ -317,7 +317,7 @@ const EN={'Tổng quan':'Overview','Bảng task':'Task board','Nhật ký':'Log'
  'Đã đóng':'Closed','đã đóng':'closed','Thu gọn':'Collapse','Mở danh sách plan':'Show plan list','ok':'ok',
  'Cái gì?':'What?','Tại sao?':'Why?','Cần làm gì?':'To do?','Đã xử lý':'Resolved','Ẩn':'Hide',
  'Đánh dấu đã xử lý / hết hiệu lực':'Mark resolved / no longer relevant','Ẩn đến khi có diễn biến mới':'Hide until something changes',
- 'Cần quyết':'Needs a decision','Im lặng':'Silent','Agent giao tiếp được ngay':'Agents can take next',
+ 'Cần quyết':'Needs a decision','Chốt':'Decision','Im lặng':'Silent','Agent giao tiếp được ngay':'Agents can take next',
  'Gantt':'Gantt','Sắp xếp task':'Sort tasks','Sắp xếp: theo thời gian':'Sort: by time','Hạn gần nhất':'Nearest due date','Ưu tiên trước':'Priority first','Theo trạng thái':'By status','Theo đợt':'By wave','Theo mã task':'By task ID','Vừa khung':'Fit','1 tuần':'1 week','1 tháng':'1 month','3 tháng':'3 months','Toàn bộ':'All','Ctrl + lăn chuột để thu phóng':'Ctrl + wheel to zoom','Thu nhỏ':'Zoom out','Phóng to':'Zoom in','chưa bắt đầu':'not started','Bây giờ':'Now','Kết thúc':'Finished',
  'Chưa có tài liệu liên quan':'No related documents','Chi tiết plan':'Plan details','Mục tiêu, bối cảnh, tài liệu liên quan':'Goal, context, related documents',
  'Mục tiêu':'Goal','Bối cảnh':'Context','agent bổ sung bằng plan_update':'agents can add it with plan_update','Thông tin':'Details',
@@ -738,7 +738,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#panel').classLi
  else if(e.key==='i'&&plan&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))openP(plan)});
 async function post(u,b){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});const j=await r.json();if(!r.ok)console.log(j.error);load()}
 /* Cần chú ý: Cái gì? / Tại sao? / Cần làm gì? */
-const AK={custom:['Cần quyết','blue'],overdue:['Quá hạn','err'],failed:['Lỗi','err'],blocked:['Bị chặn','warn'],stale:['Im lặng','err'],paused:['Tạm dừng','warn']};
+const AK={custom:['Chốt','blue'],overdue:['Quá hạn','err'],failed:['Lỗi','err'],blocked:['Bị chặn','warn'],stale:['Im lặng','err'],paused:['Tạm dừng','warn']};
 // Mục tự sinh: dựng lại chữ theo ngôn ngữ đang chọn (server gửi kèm vars); mục do agent viết giữ nguyên
 const AUTO_T={vi:{
  stale:v=>[`${v.title} — đang chạy nhưng im lặng ${v.hours} giờ`,`Phiên giữ task (${v.owner||'?'}) có thể đã dừng; task bị khoá, không phiên nào khác nhận được.`,"Xem phiên đó còn chạy không. Đã dừng → bấm 'Trả về hàng chờ' để agent khác nhận."],
@@ -755,7 +755,8 @@ const AUTO_T={vi:{
 function alHtml(items,max){const it=max?items.slice(0,max):items;
  return it.map(a=>{if(a.vars&&AUTO_T[lang][a.kind])[a.what,a.why,a.action]=AUTO_T[lang][a.kind](a.vars);
   else if(a.what_vars&&AUTO_T[lang][a.kind])a.what=AUTO_T[lang][a.kind](a.what_vars)[0];const [n,c]=AK[a.kind]||[a.kind,''],auto=a.id.startsWith('auto:');
-  return `<li class="k-${a.kind}"><div class=h><span class="tag ${c}">${L(n)}</span>${a.task?`<a onclick="setTab('board');openT('${a.task}')">${a.task}</a>`:''}<span class="muted">${a.since||''}</span>
+  const P=a.plan?PLANS.find(p=>p.id===a.plan):null,pl=a.plan?`<span class="tag xpl" style="cursor:pointer" onclick="openP('${a.plan}')" title="${esc(P?P.id+' '+P.title+(P.repo?' · '+P.repo:''):a.plan)}">${a.plan}</span>`:'';
+  return `<li class="k-${a.kind}"><div class=h><span class="tag ${c}">${L(n)}</span>${pl}${a.task?`<a onclick="setTab('board');openT('${a.task}')">${a.task}</a>`:''}<span class="muted">${a.since||''}</span>
   <button class="alx sp" onclick="resolveAl('${esc(a.id)}')" title="${esc(L(auto?'Ẩn đến khi có diễn biến mới':'Đánh dấu đã xử lý / hết hiệu lực'))}">${auto?L('Ẩn'):'✓ '+L('Đã xử lý')}</button></div>
   <div class=r><b>${L('Cái gì?')}</b><span>${esc(a.what)}</span></div><div class=r><b>${L('Tại sao?')}</b><span>${esc(a.why)}</span></div><div class=r><b>${L('Cần làm gì?')}</b><span>${esc(a.action)}</span></div></li>`}).join('')}
 function resolveAl(id){post('/api/alert/resolve',{id}).then(()=>{if(tab==='ov')loadOverview()})}
