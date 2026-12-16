@@ -20,7 +20,7 @@ install (clone the repo, download dependencies).
 | Component | File |
 |---|---|
 | Core + SQLite (WAL) | `agent_tasks/core.py` |
-| MCP over stdio (18 tools) | `agent_tasks/server.py` |
+| MCP over stdio (30 tools) | `agent_tasks/server.py` |
 | Hooks that enforce the workflow | `agent_tasks/hooks.py` |
 | Dashboard: Overview (KPIs, burn-up, what needs a decision), Task board as Columns / Map / Gantt, Log; EN · VI | `agent_tasks/dashboard.py` + `dashboard.html` |
 | Workflow skill | `skill/agent-tasks/SKILL.md` |
@@ -156,6 +156,7 @@ SessionEnd (unfinished tasks → paused).
 - Moved the code folder? Re-run `install.py` (hook/MCP/skill paths are absolute). Editing the code needs no reinstall.
 - The DB is per machine. To move machines, copy `~/.local/share/agent_tasks/tasks.db` while no Claude session is running.
 - Many projects share one DB/dashboard; plans and tasks carry the project name (`repo`) for filtering.
-- Manage projects over MCP: `project_list`, `project_add` (name a folder; `marker=true` writes `.agent_tasks.json`), `project_rename` (renames existing plans/tasks + config/marker; `merge=true` to merge), `plan_update(repo=…)` moves one plan to another project.
+- Manage projects over MCP: `project_list`, `project_add` (name a folder; `marker=true` writes `.agent_tasks.json`), `project_rename` (renames existing plans/tasks + config/marker; `merge=true` to merge), `plan_update(repo=…)` moves one plan to another project; `project_info` / `project_update` (description) / `project_path_add` / `project_path_remove` (a project can have several paths) / `project_install` (declare paths + reinstall hooks/MCP when missing; a repo that disables hooks/MCP itself is only reported); `system_info` = version, MCP, hooks, DB, config.
+- Dashboard: ⚙ (left of EN/VI) opens the System panel, its dot shows health; ⓘ next to a project name opens the project drawer (description, paths and whether hooks/MCP apply there).
 - Uninstall: `python3 install.py uninstall` (keeps config + DB). Drop one project: `install.py remove <path>` or delete `.agent_tasks.json`.
 - Run the dashboard in the foreground (to debug): `uv run --project . agent-tasks-dashboard`; its log is `dashboard.log` in the data folder.

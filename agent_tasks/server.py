@@ -189,6 +189,53 @@ def project_rename(old: str, new: str, merge: bool = False, path: str | None = N
 
 
 @mcp.tool()
+def project_info(name: str | None = None) -> dict:
+    """Chi tiết project (giống drawer project trên dashboard): mô tả, các đường dẫn + trạng thái áp dụng
+    (ok | global_missing = chưa cài hook/MCP | disabled = repo tự tắt hook/MCP | claimed = đường dẫn đang thuộc
+    project khác | undeclared = phiên từng chạy ở đây nhưng chưa khai báo | missing = thư mục không còn),
+    plan/task, phiên gần nhất. name mặc định = project của thư mục hiện tại."""
+    return _run(core.project_info, name or _cur_project())
+
+
+@mcp.tool()
+def project_update(name: str, description: str | None = None) -> dict:
+    """Sửa thông tin project: description = mô tả project (làm gì, cho ai, stack chính — vài câu); "" = xoá."""
+    return _run(core.update_project, name, description)
+
+
+@mcp.tool()
+def project_path_add(name: str, path: str, marker: bool = False, strict: bool | None = None) -> dict:
+    """Thêm một đường dẫn cho project có sẵn (một project có thể có nhiều đường dẫn: worktree đặt ngoài repo,
+    monorepo nhiều app, backend/frontend tách repo, ...). marker=true ghi .agent_tasks.json trong thư mục đó
+    (commit cho cả team); mặc định ghi config của máy này. Trả về danh sách đường dẫn + trạng thái."""
+    return _run(core.project_path_add, name, path, marker, strict)
+
+
+@mcp.tool()
+def project_path_remove(name: str, path: str) -> dict:
+    """Bỏ một đường dẫn của project khỏi config máy này (.agent_tasks.json trong repo thì chỉ báo để xoá tay)."""
+    return _run(core.project_path_remove, name, path)
+
+
+@mcp.tool()
+async def project_install(name: str | None = None, paths: list[str] | None = None, codex: bool = False,
+                          dry_run: bool = False, marker: bool = False) -> dict:
+    """Kiểm + sửa để project chạy được với agent_tasks: khai báo các đường dẫn trong paths chưa thuộc project,
+    cài lại hook/MCP/skill cho Claude Code khi thiếu (codex=true: cả Codex) bằng install.py (có backup
+    ~/.claude/settings.json). Repo tự tắt hook/MCP (disableAllHooks, /mcp disable) chỉ được BÁO trong warnings,
+    không tự sửa. dry_run=true: chỉ liệt kê việc sẽ làm. name mặc định = project của thư mục hiện tại."""
+    import asyncio
+    return await asyncio.to_thread(_run, core.project_install, name or _cur_project(), paths, codex, dry_run, marker)
+
+
+@mcp.tool()
+def system_info() -> dict:
+    """Tình trạng agent_tasks trên máy này: phiên bản (version, commit, chậm hơn GitHub?), MCP/hook/skill của
+    Claude Code và Codex, DB (vị trí, dung lượng, số bản ghi), config, dashboard, project. status: ok|warn|err."""
+    return _run(core.system_info)
+
+
+@mcp.tool()
 def plan_close(plan_id: str, status: str = "closed") -> dict:
     """Đóng/lưu trữ plan (status: closed | active)."""
     return _run(core.set_plan_status, plan_id, status)

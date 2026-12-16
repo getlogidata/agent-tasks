@@ -65,6 +65,11 @@ Tên project lấy theo: `.agent_tasks.json` (`name`) → `config.projects[].nam
 | "tạo project X cho thư mục …", "đặt tên project …" | `project_add(name, path)` (`marker=true` nếu muốn ghi `.agent_tasks.json` để commit cho cả team) |
 | "đổi tên project A thành B" | `project_rename(old, new)` — đổi cả plan/task cũ + config/marker. Trùng tên có sẵn ⇒ hỏi user có gộp không rồi `merge=true` |
 | "chuyển plan P3 sang project X" | `plan_update(plan_id, repo="X")` (task của plan đi theo) |
+| "chi tiết / cấu hình project X", "project X đã cài hook chưa" | `project_info(name)` — mô tả + từng đường dẫn kèm `state` (ok · global_missing · disabled · claimed · undeclared · missing) |
+| "mô tả project X là …" | `project_update(name, description)` |
+| "thêm đường dẫn … cho project X" (worktree ngoài repo, monorepo, repo tách) | `project_path_add(name, path)`; bỏ: `project_path_remove(name, path)` |
+| "cài / sửa agent-tasks cho project X", "bật hook cho thư mục …" | `project_install(name, paths=[…], dry_run=true)` → báo user việc sẽ làm → chạy lại không `dry_run`. Repo tự tắt hook/MCP chỉ nằm trong `warnings`: báo user, KHÔNG tự sửa file của repo |
+| "tình trạng agent-tasks", "version, DB, MCP thế nào" | `system_info()` |
 
 `project_add` trên thư mục đã có tên chỉ đổi tên cho plan tạo SAU; muốn đổi cả plan cũ ⇒ `project_rename`.
 

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shutil
 import socket
 import sqlite3
 import subprocess
@@ -180,18 +182,20 @@ def resolve_project(cwd: str | None, cfg: dict | None = None) -> dict | None:
                 mk = {}
             if mk.get("enabled", True) is False:
                 return None
-            return {"name": mk.get("name") or d.name, "path": str(d), "strict": mk.get("strict", cfg["strict"])}
+            return {"name": mk.get("name") or d.name, "path": str(d), "strict": mk.get("strict", cfg["strict"]),
+                    "source": "marker"}
     best = None
     for pr in cfg["projects"]:
         p = Path(os.path.realpath(os.path.expanduser(pr["path"])))
         if (c == p or p in c.parents) and (not best or len(str(p)) > len(best["path"])):
-            best = {"name": pr.get("name") or p.name, "path": str(p), "strict": pr.get("strict", cfg["strict"])}
+            best = {"name": pr.get("name") or p.name, "path": str(p), "strict": pr.get("strict", cfg["strict"]),
+                    "source": "config"}
     if best:
         return best
     if cfg.get("all_git_repos"):
         g = _git_root(c)
         if g:
-            return {"name": g.name, "path": str(g), "strict": cfg["strict"]}
+            return {"name": g.name, "path": str(g), "strict": cfg["strict"], "source": "all_git"}
     return None
 
 
@@ -219,6 +223,8 @@ CREATE TABLE IF NOT EXISTS alerts(
   id INTEGER PRIMARY KEY, task_id INTEGER, plan_id INTEGER, kind TEXT NOT NULL DEFAULT 'custom', akey TEXT,
   what TEXT, why TEXT, action TEXT, actor TEXT, created_at REAL,
   resolved_at REAL, resolved_by TEXT, resolution TEXT);
+CREATE TABLE IF NOT EXISTS projects(
+  name TEXT PRIMARY KEY, description TEXT, created_at REAL, updated_at REAL);
 CREATE INDEX IF NOT EXISTS ix_alerts_open ON alerts(resolved_at, task_id);
 CREATE INDEX IF NOT EXISTS ix_tasks_plan ON tasks(plan_id, status);
 CREATE INDEX IF NOT EXISTS ix_events_task ON events(task_id, ts);
@@ -616,6 +622,8 @@ def list_projects(con) -> list[dict]:
             "SELECT repo, COUNT(*) n, SUM(status='active') open FROM plans WHERE repo IS NOT NULL GROUP BY repo"):
         d = out.setdefault(r["repo"], {"name": r["repo"], "path": None, "source": "db"})
         d["plans"], d["open_plans"] = r["n"], r["open"] or 0
+    for r in con.execute("SELECT name, description FROM projects"):
+        out.setdefault(r["name"], {"name": r["name"], "path": None, "source": "db"})["description"] = r["description"]
     for name, d in out.items():
         d.setdefault("plans", 0)
         d.setdefault("open_plans", 0)
@@ -628,7 +636,8 @@ def list_projects(con) -> list[dict]:
     return sorted(out.values(), key=lambda x: x["name"].lower())
 
 
-def add_project(con, name: str, path: str | None = None, marker: bool = False, strict: bool | None = None) -> dict:
+def add_project(con, name: str, path: str | None = None, marker: bool = False, strict: bool | None = None,
+                extra: bool = False) -> dict:
     """Tạo (khai báo) project: gắn tên cho thư mục path. marker=True → ghi .agent_tasks.json trong thư mục
     (commit được cho cả team); mặc định ghi vào config của máy này. Cùng path đã khai báo → thay tên/strict."""
     name = (name or "").strip()
@@ -638,10 +647,11 @@ def add_project(con, name: str, path: str | None = None, marker: bool = False, s
     if not p.is_dir():
         raise TaskError(f"không có thư mục {p}")
     cfg = load_config()
-    for pr in cfg["projects"]:
+    for pr in cfg["projects"] if not extra else []:  # extra = thêm đường dẫn thứ 2+ cho project đã có
         q = Path(os.path.realpath(os.path.expanduser(pr["path"])))
         if q != p and (pr.get("name") or q.name) == name:
-            raise TaskError(f"tên '{name}' đã dùng cho {_short_path(q)} — chọn tên khác hoặc project_rename")
+            raise TaskError(f"tên '{name}' đã dùng cho {_short_path(q)} — chọn tên khác, project_rename, "
+                            f"hoặc project_path_add nếu muốn thêm đường dẫn cho project này")
     if marker:
         m = p / MARKER
         mk = {}
@@ -688,8 +698,8 @@ def rename_project(con, old: str, new: str, merge: bool = False, actor: str | No
     if old == new:
         raise TaskError("tên mới trùng tên cũ")
     cfg = load_config()
-    in_db = con.execute("SELECT 1 FROM plans WHERE repo=? UNION SELECT 1 FROM tasks WHERE repo=? LIMIT 1",
-                        (old, old)).fetchone()
+    in_db = con.execute("SELECT 1 FROM plans WHERE repo=? UNION SELECT 1 FROM tasks WHERE repo=? "
+                        "UNION SELECT 1 FROM projects WHERE name=? LIMIT 1", (old, old, old)).fetchone()
     entries = [x for x in cfg["projects"]
                if (x.get("name") or Path(os.path.expanduser(x["path"])).name) == old]
     if path:  # thư mục chỉ định: phải đang mang tên old
@@ -711,6 +721,12 @@ def rename_project(con, old: str, new: str, merge: bool = False, actor: str | No
         n_plans = con.execute("UPDATE plans SET repo=?, updated_at=? WHERE repo=?", (new, now(), old)).rowcount
         n_tasks = con.execute("UPDATE tasks SET repo=? WHERE repo=?", (new, old)).rowcount
         con.execute("UPDATE sessions SET repo=? WHERE repo=?", (new, old))
+        orow = con.execute("SELECT description, created_at FROM projects WHERE name=?", (old,)).fetchone()
+        if orow:  # gộp: giữ mô tả của project đích nếu đã có
+            con.execute("INSERT INTO projects(name, description, created_at, updated_at) VALUES(?,?,?,?) "
+                        "ON CONFLICT(name) DO UPDATE SET description=COALESCE(NULLIF(projects.description,''), "
+                        "excluded.description), updated_at=excluded.updated_at", (new, orow[0], orow[1], now()))
+            con.execute("DELETE FROM projects WHERE name=?", (old,))
         for p in plan_ids:
             _event(con, None, p, "project_renamed", f"{old} → {new}", actor=actor)
     for x in entries:
@@ -729,6 +745,354 @@ def rename_project(con, old: str, new: str, merge: bool = False, actor: str | No
             "path": _short_path(Path(path)) if path else None, "updated": changed,
             **({} if path else {"warning": "không tìm thấy thư mục của project — plan mới tạo từ thư mục đó có thể "
                                            "vẫn mang tên cũ; dùng project_add(name, path) để gắn"})}
+
+
+# ───────────────────────── hệ thống + cấu hình project ─────────────────────────
+# Hook + MCP cài MỨC USER (áp mọi thư mục); project chỉ là ánh xạ đường dẫn → tên. Một đường dẫn "đang áp dụng"
+# khi: hook/MCP toàn cục đã cài + đường dẫn resolve ra đúng tên project + repo không tự tắt hook/MCP ở cấp project.
+
+HOOK_EVENTS = ("SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "SubagentStop", "SessionEnd")
+HOOK_MARK = "agent_tasks/hooks.py"
+SKILL_COPY_MARK = ".installed-by-agent-tasks"
+CLAUDE_DIR = Path.home() / ".claude"
+CLAUDE_JSON = Path.home() / ".claude.json"
+CODEX_HOME = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+_NOWIN = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+_RANK = {"off": 0, "ok": 1, "warn": 2, "err": 3}
+
+
+def _worst(*st: str) -> str:
+    return max(st or ("ok",), key=lambda x: _RANK.get(x, 0)) if any(x != "off" for x in st) else "off"
+
+
+def _read_json(p: Path) -> dict | None:
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _skill_state(dst: Path) -> str:
+    """symlink | copy (bản chép của install.py) | other (thư mục của người khác) | missing"""
+    if dst.is_symlink():
+        return "symlink"
+    if (dst / SKILL_COPY_MARK).exists():
+        return "copy"
+    return "other" if dst.exists() else "missing"
+
+
+def _git(*a) -> str | None:
+    try:
+        r = subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True, timeout=5, **_NOWIN)
+        return r.stdout.strip() if r.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def claude_status(cj: dict | None = None) -> dict:
+    """Cài đặt cho Claude Code: 6 hook trong ~/.claude/settings.json, MCP mức user (~/.claude.json), skill, quyền."""
+    settings = CLAUDE_DIR / "settings.json"
+    s = _read_json(settings) or {}
+    hook_py = (ROOT / "agent_tasks" / "hooks.py").as_posix()
+    hooks = {}
+    for ev in HOOK_EVENTS:
+        cmd = next((h.get("command") for g in (s.get("hooks") or {}).get(ev, []) for h in g.get("hooks", [])
+                    if HOOK_MARK in (h.get("command") or "")), None)
+        hooks[ev] = {"installed": bool(cmd), "path_ok": bool(cmd and hook_py in cmd), "command": cmd}
+    cmd0 = next((h["command"] for h in hooks.values() if h["command"]), None)
+    py = cmd0[1:].split('"', 1)[0] if cmd0 and cmd0.startswith('"') else (cmd0.split()[0] if cmd0 else None)
+    cj = cj if cj is not None else (_read_json(CLAUDE_JSON) or {})
+    m = (cj.get("mcpServers") or {}).get("agent_tasks")
+    mcp = None
+    if m:
+        args = [str(x) for x in m.get("args") or []]
+        mcp = {"command": m.get("command"), "args": args,
+               "path_ok": any(Path(a).resolve() == ROOT for a in args if a and not a.startswith("-") and ("/" in a or "\\" in a))}
+    skill = _skill_state(CLAUDE_DIR / "skills" / "agent-tasks")
+    perm = "mcp__agent_tasks" in ((s.get("permissions") or {}).get("allow") or [])
+    n_hooks = sum(h["installed"] for h in hooks.values())
+    issues = []
+    if not n_hooks:
+        issues.append("chưa cài hook")
+    elif n_hooks < len(HOOK_EVENTS):
+        issues.append(f"thiếu {len(HOOK_EVENTS) - n_hooks}/{len(HOOK_EVENTS)} hook")
+    if n_hooks and not all(h["path_ok"] for h in hooks.values() if h["installed"]):
+        issues.append("hook trỏ tới thư mục code khác (đã dời repo?)")
+    if py and not Path(py).exists():
+        issues.append(f"không có Python của hook: {py}")
+    if not mcp:
+        issues.append("chưa đăng ký MCP agent_tasks")
+    elif not mcp["path_ok"]:
+        issues.append("MCP trỏ tới thư mục code khác (đã dời repo?)")
+    if skill == "missing":
+        issues.append("chưa có skill agent-tasks")
+    installed = bool(n_hooks or mcp)
+    status = "off" if not installed else "err" if any(not i.startswith("chưa có skill") for i in issues) else (
+        "warn" if issues else "ok")
+    return {"installed": installed, "status": status, "issues": issues, "cli": shutil.which("claude"),
+            "settings": _short_path(settings), "hooks": hooks, "hooks_installed": n_hooks, "hook_python": py,
+            "mcp": mcp, "skill": skill, "permission": perm,
+            "ok": bool(n_hooks == len(HOOK_EVENTS) and mcp and not any("khác" in i or "Python" in i for i in issues))}
+
+
+def codex_status() -> dict:
+    cfgp = CODEX_HOME / "config.toml"
+    try:
+        txt = cfgp.read_text(encoding="utf-8")
+    except OSError:
+        txt = ""
+    mcp = bool(re.search(r"^\s*\[mcp_servers\.[\"']?agent_tasks[\"']?\]", txt, re.M))
+    skill = _skill_state(CODEX_HOME / "skills" / "agent-tasks")
+    installed = mcp or skill in ("symlink", "copy")
+    issues = ([] if mcp else ["chưa đăng ký MCP agent_tasks"]) + ([] if skill != "missing" else ["chưa có skill"])
+    return {"installed": installed, "status": "off" if not installed else ("warn" if issues else "ok"),
+            "issues": issues if installed else [], "cli": shutil.which("codex"), "config": _short_path(cfgp),
+            "mcp": mcp, "skill": skill, "hooks": False, "ok": installed and mcp}
+
+
+def system_info(con) -> dict:
+    """Toàn cảnh agent_tasks trên máy này: phiên bản, MCP/hook/skill (Claude, Codex), DB, config, dashboard."""
+    cfg = load_config()
+    try:
+        ver = re.search(r'^version\s*=\s*"([^"]+)"', (ROOT / "pyproject.toml").read_text(encoding="utf-8"), re.M)
+        ver = ver.group(1) if ver else None
+    except OSError:
+        ver = None
+    head, branch = _git("rev-parse", "--short", "HEAD"), _git("rev-parse", "--abbrev-ref", "HEAD")
+    dirty = _git("status", "--porcelain", "--untracked-files=no")
+    ab = (_git("rev-list", "--left-right", "--count", "HEAD...@{u}") or "").split()
+    fh = ROOT / ".git" / "FETCH_HEAD"
+    behind = int(ab[1]) if len(ab) == 2 else None
+    version = {"version": ver, "commit": head, "branch": branch, "dirty": bool(dirty),
+               "dirty_files": len(dirty.splitlines()) if dirty else 0, "ahead": int(ab[0]) if len(ab) == 2 else None,
+               "behind": behind, "last_fetch": fmt_ts(fh.stat().st_mtime) if fh.exists() else None,
+               "code_dir": _short_path(ROOT), "python": sys.version.split()[0]}
+    version["status"] = "warn" if (behind or dirty) else "ok"
+    dbp = Path(cfg["db"])
+    files = {suf or "db": (Path(str(dbp) + suf).stat().st_size if Path(str(dbp) + suf).exists() else 0)
+             for suf in ("", "-wal", "-shm")}
+    tables = ("plans", "tasks", "deps", "events", "sessions", "alerts", "projects")
+    counts = {t: con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tables}
+    counts["plans_active"] = con.execute("SELECT COUNT(*) FROM plans WHERE status='active'").fetchone()[0]
+    counts["tasks_open"] = con.execute(
+        f"SELECT COUNT(*) FROM tasks WHERE status IN ({','.join('?' * len(OPEN))})", OPEN).fetchone()[0]
+    counts["alerts_open"] = con.execute("SELECT COUNT(*) FROM alerts WHERE resolved_at IS NULL").fetchone()[0]
+    first = con.execute("SELECT MIN(created_at) FROM plans").fetchone()[0]
+    db = {"path": _short_path(dbp), "size": sum(files.values()), "files": files, "counts": counts,
+          "journal": con.execute("PRAGMA journal_mode").fetchone()[0], "sqlite": sqlite3.sqlite_version,
+          "since": fmt_ts(first), "env": bool(os.environ.get("AGENT_TASKS_DB") or os.environ.get("AGENT_TASKS_DATA")),
+          "status": "warn" if files["db"] > 500 * 2**20 else "ok"}
+    raw = _read_json(CONFIG_PATH)
+    config = {"path": _short_path(CONFIG_PATH), "exists": raw is not None,
+              "env": bool(os.environ.get("AGENT_TASKS_CONFIG")), "all_git_repos": cfg.get("all_git_repos"),
+              "strict": cfg.get("strict"), "stale_minutes": cfg.get("stale_minutes"),
+              "dashboard_port": cfg.get("dashboard_port"), "projects": len(cfg["projects"]),
+              "data_dir": _short_path(DATA_DIR), "raw": raw, "status": "ok" if raw is not None else "warn"}
+    cj = _read_json(CLAUDE_JSON) or {}
+    claude, codex = claude_status(cj), codex_status()
+    since = now() - 86400
+    clients = [dict(client=r["client"] or "claude", n=r["n"], active=r["a"] or 0, last=fmt_ts(r["l"]))
+               for r in con.execute("SELECT client, COUNT(*) n, SUM(status='active') a, MAX(last_seen) l FROM sessions "
+                                    "WHERE last_seen>? GROUP BY client ORDER BY l DESC", (since,))]
+    port = int(cfg.get("dashboard_port", 8765))
+    dash = {"url": dashboard_url(cfg), "port": port, "pid": os.getpid(), "log": _short_path(DATA_DIR / "dashboard.log")}
+    projects = [{"name": p["name"], "path": p["path"], "source": p["source"], "open_plans": p["open_plans"],
+                 "open_tasks": p["open_tasks"], "description": p.get("description")} for p in list_projects(con)]
+    # chưa cài cho client nào = lỗi; chỉ Codex = Claude "off" không tính là lỗi
+    any_client = claude["installed"] or codex["installed"]
+    status = _worst(version["status"], db["status"], config["status"], claude["status"], codex["status"],
+                    *(() if any_client else ("err",)))
+    return {"status": status, "version": version, "claude": claude, "codex": codex, "db": db, "config": config,
+            "sessions_24h": clients, "dashboard": dash, "projects": projects, "now": fmt_ts(now())}
+
+
+def _overrides(p: Path, cj: dict) -> list[dict]:
+    """Repo tự tắt agent_tasks ở cấp project — chỉ báo, không tự sửa (có thể là chủ ý; settings.json hay được commit)."""
+    out = []
+    root = _git_root(p) or p
+    for d in dict.fromkeys([p, root]):
+        for f in ("settings.json", "settings.local.json"):
+            s = _read_json(d / ".claude" / f)
+            if s and s.get("disableAllHooks") is True:
+                out.append({"kind": "hooks_disabled", "file": _short_path(d / ".claude" / f),
+                            "fix": f'bỏ "disableAllHooks": true trong {_short_path(d / ".claude" / f)}'})
+    for k, v in (cj.get("projects") or {}).items():
+        try:
+            kp = Path(os.path.realpath(k))
+        except (OSError, ValueError):
+            continue
+        if kp in (p, root) and "agent_tasks" in ((v or {}).get("disabledMcpServers") or []):
+            out.append({"kind": "mcp_disabled", "file": "~/.claude.json", "key": k,
+                        "fix": "mở Claude Code trong thư mục này → /mcp → agent_tasks → Enable"})
+    return out
+
+
+def _project_paths(con, name: str, cfg: dict, cj: dict, global_ok: bool) -> list[dict]:
+    """Đường dẫn của project: khai báo trong config + thư mục phiên đã dùng tên này (có thể có .agent_tasks.json
+    hoặc chưa khai báo). Mỗi đường dẫn kèm trạng thái áp dụng."""
+    seen: dict[str, dict] = {}
+    for pr in cfg["projects"]:
+        p = Path(os.path.realpath(os.path.expanduser(pr["path"])))
+        if (pr.get("name") or p.name) == name:
+            seen.setdefault(str(p), {"declared": "config"})
+    for s in con.execute("SELECT cwd FROM sessions WHERE repo=? AND cwd IS NOT NULL GROUP BY cwd "
+                         "ORDER BY MAX(last_seen) DESC LIMIT 50", (name,)):
+        c = Path(os.path.realpath(s["cwd"]))
+        if not c.is_dir():
+            continue
+        pr = resolve_project(str(c), cfg)
+        if pr and pr["name"] == name:
+            seen.setdefault(pr["path"], {"declared": pr["source"]})
+        elif not any(c == Path(k) or Path(k) in c.parents for k in seen):
+            seen.setdefault(str(_git_root(c) or c), {"declared": None})
+    out = []
+    for k, meta in seen.items():
+        p = Path(k)
+        exists = p.is_dir()
+        r = resolve_project(k, cfg) if exists else None
+        ov = _overrides(p, cj) if exists else []
+        state = ("missing" if not exists else "undeclared" if not r else "claimed" if r["name"] != name
+                 else "disabled" if ov else "global_missing" if not global_ok else "ok")
+        out.append({"path": _short_path(p), "abs": str(p), "exists": exists, "git": bool(exists and _git_root(p)),
+                    "declared": meta["declared"] if meta["declared"] != "all_git" or r else None,
+                    "marker": exists and (p / MARKER).is_file(), "resolved": r["name"] if r else None,
+                    "resolved_path": _short_path(Path(r["path"])) if r else None,
+                    "strict": r["strict"] if r else None, "overrides": ov, "state": state})
+    order = {"ok": 0, "global_missing": 1, "disabled": 2, "claimed": 3, "undeclared": 4, "missing": 5}
+    return sorted(out, key=lambda x: (order[x["state"]], x["path"].lower()))
+
+
+def project_info(con, name: str) -> dict:
+    """Chi tiết project: mô tả, đường dẫn + trạng thái áp dụng hook/MCP, plan/task, phiên gần nhất."""
+    name = (name or "").strip()
+    cfg = load_config()
+    row = con.execute("SELECT * FROM projects WHERE name=?", (name,)).fetchone()
+    plans = [p for p in list_plans(con, include_closed=True) if (p["repo"] or "-") == name]
+    in_cfg = any((pr.get("name") or Path(os.path.expanduser(pr["path"])).name) == name for pr in cfg["projects"])
+    in_db = con.execute("SELECT 1 FROM tasks WHERE repo=? UNION SELECT 1 FROM sessions WHERE repo=? LIMIT 1",
+                        (name, name)).fetchone()
+    if not (row or plans or in_cfg or in_db):
+        raise TaskError(f"không có project '{name}' (xem project_list)")
+    cj = _read_json(CLAUDE_JSON) or {}
+    claude, codex = claude_status(cj), codex_status()
+    paths = _project_paths(con, name, cfg, cj, claude["ok"] or (not claude["installed"] and codex["ok"]))
+    active = [p for p in plans if p["status"] == "active"]
+    counts: dict[str, int] = {}
+    for p in active:
+        for k, n in p["counts"].items():
+            counts[k] = counts.get(k, 0) + n
+    total = sum(counts.values())
+    pids = [int(p["id"][1:]) for p in plans]
+    q = ",".join("?" * len(pids))
+    last = con.execute(f"SELECT MAX(ts) FROM events WHERE plan_id IN ({q})", pids).fetchone()[0] if pids else None
+    first = con.execute(f"SELECT MIN(created_at) FROM plans WHERE id IN ({q})", pids).fetchone()[0] if pids else None
+    owners = [r[0] for r in con.execute("SELECT owner, MAX(updated_at) u FROM tasks WHERE repo=? AND owner IS NOT NULL "
+                                        "GROUP BY owner ORDER BY u DESC LIMIT 8", (name,))]
+    sess = [dict(id=r["session_id"], client=r["client"] or "claude", cwd=_short_path(Path(r["cwd"])) if r["cwd"] else None,
+                 last=fmt_ts(r["last_seen"]), status=r["status"])
+            for r in con.execute("SELECT * FROM sessions WHERE repo=? ORDER BY last_seen DESC LIMIT 5", (name,))]
+    open_tasks = con.execute(f"SELECT COUNT(*) FROM tasks WHERE repo=? AND status IN ({','.join('?' * len(OPEN))})",
+                             (name, *OPEN)).fetchone()[0]
+    ok_paths = [p for p in paths if p["state"] == "ok"]
+    status = ("warn" if not paths else "err" if not ok_paths else
+              "ok" if all(p["state"] in ("ok", "undeclared", "missing") for p in paths) else "warn")
+    return {"name": name, "description": row["description"] if row else None,
+            "created": fmt_ts(row["created_at"]) if row and row["created_at"] else fmt_ts(first),
+            "updated": fmt_ts(row["updated_at"]) if row else None, "status": status,
+            "plans": len(plans), "open_plans": len(active), "counts": counts, "total": total,
+            "pct_done": round(100 * counts.get("done", 0) / total) if total else 0, "open_tasks": open_tasks,
+            "overdue": sum(p["overdue"] for p in active), "due_soon": sum(p["due_soon"] for p in active),
+            "plan_list": [{k: p[k] for k in ("id", "title", "status", "pct_done", "total")} for p in plans[:30]],
+            "paths": paths, "owners": owners, "sessions": sess, "last_event": fmt_ts(last),
+            "clients": {"claude": {k: claude[k] for k in ("installed", "status", "issues", "ok")},
+                        "codex": {k: codex[k] for k in ("installed", "status", "issues", "ok")}},
+            "all_git_repos": cfg.get("all_git_repos")}
+
+
+def update_project(con, name: str, description: str | None = None, actor: str | None = None) -> dict:
+    """Sửa thông tin project (mô tả). "" = xoá mô tả."""
+    name = (name or "").strip()
+    if not name:
+        raise TaskError("thiếu tên project")
+    project_info(con, name)  # lỗi nếu chưa có project này
+    if description is not None:
+        with tx(con):
+            con.execute("INSERT INTO projects(name, description, created_at, updated_at) VALUES(?,?,?,?) "
+                        "ON CONFLICT(name) DO UPDATE SET description=excluded.description, updated_at=excluded.updated_at",
+                        (name, description.strip() or None, now(), now()))
+    return project_info(con, name)
+
+
+def project_path_add(con, name: str, path: str, marker: bool = False, strict: bool | None = None) -> dict:
+    """Thêm một đường dẫn cho project (project có thể có nhiều đường dẫn: worktree ngoài repo, monorepo, repo tách)."""
+    r = add_project(con, name, path, marker, strict, extra=True)
+    return {**r, "paths": project_info(con, name)["paths"]}
+
+
+def project_path_remove(con, name: str, path: str) -> dict:
+    """Bỏ một đường dẫn khỏi config. File .agent_tasks.json trong repo (đã commit) thì chỉ báo để xoá tay."""
+    p = Path(os.path.realpath(os.path.expanduser(path)))
+    cfg = load_config()
+    keep = [x for x in cfg["projects"] if not (Path(os.path.realpath(os.path.expanduser(x["path"]))) == p
+                                               and (x.get("name") or p.name) == name)]
+    removed = len(cfg["projects"]) - len(keep)
+    if removed:
+        cfg["projects"] = keep
+        save_config(cfg)
+    res = {"ok": True, "name": name, "path": _short_path(p), "removed_from_config": removed}
+    mk = _read_json(p / MARKER)
+    if mk is not None and (mk.get("name") or p.name) == name:
+        res["warning"] = f"{_short_path(p / MARKER)} vẫn gắn tên '{name}' — xoá file đó (và commit) nếu muốn bỏ hẳn"
+    elif not removed:
+        raise TaskError(f"đường dẫn {_short_path(p)} không khai báo cho project '{name}' trong config")
+    res["paths"] = project_info(con, name)["paths"] if removed or mk else []
+    return res
+
+
+def project_install(con, name: str, paths: list[str] | None = None, codex: bool = False, dry_run: bool = False,
+                    marker: bool = False) -> dict:
+    """Kiểm + sửa để project chạy được: khai báo các đường dẫn chưa thuộc project, cài lại hook/MCP/skill khi thiếu
+    (chạy install.py — có backup ~/.claude/settings.json). Override cấp project (repo tự tắt hook/MCP) chỉ báo."""
+    cfg = load_config()
+    actions, warnings, done = [], [], []
+    for path in paths or []:
+        p = Path(os.path.realpath(os.path.expanduser(path)))
+        r = resolve_project(str(p), cfg) if p.is_dir() else None
+        if not p.is_dir():
+            warnings.append(f"không có thư mục {_short_path(p)}")
+        elif not r or r["name"] != name:
+            if r and r["source"] == "marker" and not marker:
+                warnings.append(f"{_short_path(p)} đang nhận tên '{r['name']}' từ {MARKER} (ưu tiên hơn config) — "
+                                "truyền marker=true để sửa file đó")
+                continue
+            actions.append({"do": "add_path", "path": str(p)})
+    cl, cx = claude_status(), codex_status()
+    if not cl["ok"] or cl["skill"] == "missing":
+        actions.append({"do": "install_claude", "why": "; ".join(cl["issues"]) or "chưa cài"})
+    if codex and (not cx["ok"] or cx["skill"] == "missing"):
+        actions.append({"do": "install_codex", "why": "; ".join(cx["issues"]) or "chưa cài"})
+    info = None
+    if not dry_run:
+        for a in actions:
+            if a["do"] == "add_path":
+                done.append({**a, **add_project(con, name, a["path"], marker, None, extra=True)})
+            else:
+                cmd = [sys.executable, str(ROOT / "install.py")] + (["codex"] if a["do"] == "install_codex" else [])
+                r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                   timeout=600, **_NOWIN)
+                done.append({**a, "ok": r.returncode == 0, "output": (r.stdout + r.stderr).strip()[-1500:]})
+    info = project_info(con, name)
+    for pth in info["paths"]:
+        for o in pth["overrides"]:
+            warnings.append(f"{pth['path']}: {'repo tắt hook' if o['kind'] == 'hooks_disabled' else 'repo tắt MCP'} "
+                            f"({o['file']}) — {o['fix']}")
+    res = {"ok": all(d.get("ok", True) for d in done), "name": name, "dry_run": dry_run,
+           "actions": actions if dry_run else done, "warnings": warnings, "status": info["status"], "paths": info["paths"]}
+    if any(a["do"].startswith("install_") for a in (actions if not dry_run else [])):
+        res["next"] = "Hook mới áp dụng từ phiên Claude kế tiếp; MCP cài lại thì /mcp → reconnect agent_tasks nếu cần."
+    if not actions:
+        res["note"] = "Không có gì phải sửa."
+    return res
 
 
 # ───────────────────────── plan / task ─────────────────────────

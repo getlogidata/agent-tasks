@@ -141,6 +141,13 @@ class H(BaseHTTPRequestHandler):
                     return self._send(200, core.get_plan(con, m.group(1)))
                 finally:
                     con.close()
+            if u.path in ("/api/system", "/api/project"):
+                con = core.connect()
+                try:
+                    return self._send(200, core.system_info(con) if u.path == "/api/system"
+                                      else core.project_info(con, q.get("name") or ""))
+                finally:
+                    con.close()
             m = re.fullmatch(r"/api/task/(T?\d+)", u.path)
             if m:
                 con = core.connect()
@@ -167,6 +174,15 @@ class H(BaseHTTPRequestHandler):
             con = core.connect()
             try:
                 return self._send(200, core.resolve_alert(con, body["id"], body.get("resolution"), actor="dashboard"))
+            except (core.TaskError, KeyError) as e:
+                return self._send(400, {"error": str(e)})
+            finally:
+                con.close()
+        if urlparse(self.path).path == "/api/project":
+            con = core.connect()
+            try:
+                return self._send(200, core.update_project(con, body["name"], body.get("description") or "",
+                                                           actor="dashboard"))
             except (core.TaskError, KeyError) as e:
                 return self._send(400, {"error": str(e)})
             finally:

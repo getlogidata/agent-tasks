@@ -20,7 +20,7 @@ Dùng chung cho **nhiều project**, mỗi máy một DB và một dashboard.
 | Thành phần | File |
 |---|---|
 | Lõi + SQLite (WAL) | `agent_tasks/core.py` |
-| MCP stdio (18 tool) | `agent_tasks/server.py` |
+| MCP stdio (30 tool) | `agent_tasks/server.py` |
 | Hook ép quy trình | `agent_tasks/hooks.py` |
 | Dashboard: Tổng quan (KPI, burn-up, việc cần quyết), Bảng task dạng Cột / Sơ đồ / Gantt, Nhật ký; EN · VI | `agent_tasks/dashboard.py` + `dashboard.html` |
 | Skill quy trình | `skill/agent-tasks/SKILL.md` |
@@ -155,6 +155,7 @@ SessionEnd (task dở → paused).
 - Đổi chỗ thư mục code ⇒ chạy lại `install.py` (đường dẫn hook/MCP/skill là tuyệt đối). Sửa code thì không cần.
 - DB là riêng từng máy. Chuyển máy: copy `~/.local/share/agent_tasks/tasks.db` khi không có phiên Claude nào chạy.
 - Nhiều project dùng chung một DB/dashboard; plan và task mang tên project (`repo`) để lọc.
-- Quản lý project qua MCP: `project_list`, `project_add` (gắn tên cho thư mục; `marker=true` ghi `.agent_tasks.json`), `project_rename` (đổi tên cả plan/task cũ + config/marker; `merge=true` để gộp), `plan_update(repo=…)` chuyển một plan sang project khác.
+- Quản lý project qua MCP: `project_list`, `project_add` (gắn tên cho thư mục; `marker=true` ghi `.agent_tasks.json`), `project_rename` (đổi tên cả plan/task cũ + config/marker; `merge=true` để gộp), `plan_update(repo=…)` chuyển một plan sang project khác; `project_info` / `project_update` (mô tả) / `project_path_add` / `project_path_remove` (một project có thể có nhiều đường dẫn) / `project_install` (khai báo đường dẫn + cài lại hook/MCP khi thiếu; repo tự tắt hook/MCP thì chỉ báo); `system_info` = phiên bản, MCP, hook, DB, config.
+- Dashboard: nút ⚙ (bên trái EN/VI) mở trang Hệ thống, chấm màu = sức khoẻ; ⓘ cạnh tên project mở drawer project (mô tả, đường dẫn, hook/MCP đã áp dụng ở đó chưa).
 - Gỡ: `python3 install.py uninstall` (giữ config + DB). Bỏ một project: `install.py remove <path>` hoặc xoá `.agent_tasks.json`.
 - Chạy dashboard ở foreground (để gỡ lỗi): `uv run --project . agent-tasks-dashboard`; log ở `dashboard.log` trong thư mục dữ liệu.
