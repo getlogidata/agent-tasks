@@ -348,7 +348,7 @@ const EN={'Tổng quan':'Overview','Bảng task':'Task board','Nhật ký':'Log'
  'Xem mọi task của project':'Show every task in this project','Phụ thuộc chéo plan':'Cross-plan dependencies','chuỗi':'chains',
  'Chuỗi liên plan':'Cross-plan chain','Task thuộc plan khác':'Task from another plan'};
 Object.assign(EN,{'Hệ thống':'System','Cài đặt & hệ thống':'Settings & system','Ngôn ngữ':'Language','Tình trạng':'Status','Ổn':'OK','Cảnh báo':'Warning','Lỗi':'Error','Chưa cài':'Not installed','Phiên bản':'Version',
- 'file sửa chưa commit':'uncommitted files','So với GitHub':'vs. GitHub','chậm':'behind','→ nói với agent':'→ tell the agent','mới nhất':'up to date',
+ 'file sửa chưa commit':'uncommitted files','So với GitHub':'vs. GitHub','chậm':'behind','→ nói với agent':'→ tell the agent','mới nhất':'up to date','có bản':'new version','đang kiểm tra GitHub…':'checking GitHub…',
  'theo lần fetch':'as of fetch','Thư mục code':'Code folder','đã đăng ký':'registered','chưa đăng ký':'not registered','mức user':'user scope',
  'Python hook':'Hook Python','Quyền':'Permission','Cấu hình':'Config','bản chép':'copy','thư mục khác (không do install.py tạo)':'other folder (not created by install.py)',
  'chưa có':'missing','Codex chưa hỗ trợ':'not supported by Codex yet','Chưa cài cho Codex':'Not installed for Codex','cài bằng':'install with',
@@ -790,8 +790,9 @@ function paintSys(){if(!openSys||!SYS)return;const d=SYS,v=d.version,c=d.claude,
  const iss=a=>a&&a.length?`<ul class=iss>${a.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>`:'';
  const hk=Object.entries(c.hooks||{}).map(([e,h])=>`<span class="tag ${h.installed?(h.path_ok?'ok':'warn'):'err'}" title="${esc(h.command||L('chưa cài'))}">${h.installed?'✓':'✗'} ${e}</span>`).join(' ');
  const n=db.counts,sk={symlink:'symlink',copy:L('bản chép'),other:L('thư mục khác (không do install.py tạo)'),missing:L('chưa có')};
- const gh=v.behind?`<span class="tag warn">${L('chậm')} ${v.behind} commit</span> ${L('→ nói với agent')}: ${code('update version agent-tasks')}`:v.behind===0?`<span class="tag ok">${L('mới nhất')}</span>`:'—';
- const vSum=`v${esc(v.version||'?')} · ${esc(v.commit||'?')}`+(v.behind?` · <span class=sw>${L('chậm')} ${v.behind} commit</span>`:'')+(v.dirty?` · <span class=sw>${v.dirty_files} ${L('file sửa chưa commit')}</span>`:'');
+ const nv=v.latest?` · ${L('có bản')} v${esc(v.latest)}`:'';
+ const gh=(v.behind?`<span class="tag warn">${L('chậm')} ${v.behind} commit${nv}</span> ${L('→ nói với agent')}: ${code('update version agent-tasks')}`:v.behind===0?`<span class="tag ok">${L('mới nhất')}</span>`:'—')+(v.fetching?` <span class=muted>${L('đang kiểm tra GitHub…')}</span>`:'');
+ const vSum=`v${esc(v.version||'?')} · ${esc(v.commit||'?')}`+(v.behind?` · <span class=sw>${v.latest?`${L('có bản')} v${esc(v.latest)}`:`${L('chậm')} ${v.behind} commit`}</span>`:'')+(v.dirty?` · <span class=sw>${v.dirty_files} ${L('file sửa chưa commit')}</span>`:'');
  const cSum=c.installed?(c.issues.length?`<span class=se>${esc(c.issues[0])}${c.issues.length>1?` (+${c.issues.length-1})`:''}</span>`:`MCP ✓ · Hook ${c.hooks_installed}/${Object.keys(c.hooks||{}).length} · Skill ✓`):L('Chưa cài');
  const xSum=x.installed?(x.issues.length?`<span class=sw>${esc(x.issues.join('; '))}</span>`:'MCP ✓ · Skill ✓'):L('Chưa cài');
  const ses=d.sessions_24h,sSum=ses.length?ses.map(s=>`${s.client==='claude'?'Claude':s.client==='codex'?'Codex':esc(s.client)} ${s.n}`).join(' · ')+` ${L('phiên')}`:L('Không có');

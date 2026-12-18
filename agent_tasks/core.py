@@ -10,6 +10,7 @@ import socket
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 import webbrowser
 import zlib
@@ -789,6 +790,39 @@ def _git(*a) -> str | None:
         return None
 
 
+FETCH_EVERY = 6 * 3600   # FETCH_HEAD cũ hơn mức này thì fetch lại để biết GitHub có bản mới
+FETCH_RETRY = 30 * 60    # fetch lỗi (mất mạng…) thì chờ chừng này mới thử lại
+_fetch_lock = threading.Lock()
+_fetch_tried = 0.0
+
+
+def _auto_fetch() -> bool:
+    """Chạy nền `git fetch --tags` khi lần fetch cuối đã cũ, để mục Phiên bản tự thấy bản mới trên GitHub.
+    Không chặn caller; không hỏi mật khẩu; lỗi thì im lặng. Trả True nếu vừa khởi động một lần fetch."""
+    global _fetch_tried
+    if os.environ.get("AGENT_TASKS_NO_FETCH") or not (ROOT / ".git").exists():
+        return False
+    fh, now = ROOT / ".git" / "FETCH_HEAD", time.time()
+    if fh.exists() and now - fh.stat().st_mtime < FETCH_EVERY:
+        return False
+    if now - _fetch_tried < FETCH_RETRY or not _fetch_lock.acquire(blocking=False):
+        return False
+    _fetch_tried = now
+
+    def run():
+        try:
+            env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+            subprocess.run(["git", "-C", str(ROOT), "fetch", "--quiet", "--tags"], capture_output=True,
+                           timeout=60, env=env, stdin=subprocess.DEVNULL, **_NOWIN)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        finally:
+            _fetch_lock.release()
+
+    threading.Thread(target=run, name="agent-tasks-fetch", daemon=True).start()
+    return True
+
+
 def claude_status(cj: dict | None = None) -> dict:
     """Cài đặt cho Claude Code: 6 hook trong ~/.claude/settings.json, MCP mức user (~/.claude.json), skill, quyền."""
     settings = CLAUDE_DIR / "settings.json"
@@ -863,9 +897,12 @@ def system_info(con) -> dict:
     ab = (_git("rev-list", "--left-right", "--count", "HEAD...@{u}") or "").split()
     fh = ROOT / ".git" / "FETCH_HEAD"
     behind = int(ab[1]) if len(ab) == 2 else None
+    latest = _git("describe", "--tags", "--abbrev=0", "@{u}") if behind else None
     version = {"version": ver, "commit": head, "branch": branch, "dirty": bool(dirty),
                "dirty_files": len(dirty.splitlines()) if dirty else 0, "ahead": int(ab[0]) if len(ab) == 2 else None,
-               "behind": behind, "last_fetch": fmt_ts(fh.stat().st_mtime) if fh.exists() else None,
+               "behind": behind, "latest": latest.lstrip("v") if latest and latest.lstrip("v") != ver else None,
+               "fetching": _auto_fetch() or _fetch_lock.locked(),
+               "last_fetch": fmt_ts(fh.stat().st_mtime) if fh.exists() else None,
                "code_dir": _short_path(ROOT), "python": sys.version.split()[0]}
     version["status"] = "warn" if (behind or dirty) else "ok"
     dbp = Path(cfg["db"])
