@@ -147,15 +147,24 @@ Ngoài các project đó: hook im lặng, tool MCP vẫn gọi được nhưng k
 ### Hook làm gì
 
 SessionStart (nạp quy tắc + trạng thái task của project, tự bật dashboard) · UserPromptSubmit (nhắc task đang giữ) ·
-PostToolUse (gắn task ↔ phiên) · Stop/SubagentStop (chặn dừng khi task in_progress chưa cập nhật trong lượt) ·
+PostToolUse (gắn task ↔ phiên, gắn lượt chạy liên tục ↔ phiên) · Stop/SubagentStop (chặn dừng khi task in_progress chưa cập nhật trong lượt; phiên đang **chạy liên tục** mà plan còn task agent sẵn sàng thì chặn dừng để làm tiếp) ·
 SessionEnd (task dở → paused).
+
+### Chạy liên tục (autopilot)
+
+Nói với agent "chạy liên tục plan P3" (kèm việc được phép làm không cần hỏi, vd. "được commit + push, không deploy").
+Agent gọi `autopilot(action="start", plan_id, allow)` rồi làm lần lượt mọi task agent sẵn sàng, không dừng hỏi giữa các task;
+task bị chặn thì đánh `blocked` và làm task khác. Agent chỉ dừng ở điểm cần người — hết task agent làm được, cần xác
+nhận hành động khó đảo ngược/ra bên ngoài ngoài phạm vi `allow`, cần quyết định hoặc đăng nhập/thao tác tay — và gọi
+`autopilot(action="stop", reason)`. Hook Stop ép điều này; `autopilot(action="status")` xem các lượt đang bật. Codex (không có hook) chỉ
+dựa vào gợi ý `autopilot` trong kết quả `task_finish`.
 
 ### Ghi chú
 
 - Đổi chỗ thư mục code ⇒ chạy lại `install.py` (đường dẫn hook/MCP/skill là tuyệt đối). Sửa code thì không cần.
 - DB là riêng từng máy. Chuyển máy: copy `~/.local/share/agent_tasks/tasks.db` khi không có phiên Claude nào chạy.
 - Nhiều project dùng chung một DB/dashboard; plan và task mang tên project (`repo`) để lọc.
-- Quản lý project qua MCP: `project_list`, `project_add` (gắn tên cho thư mục; `marker=true` ghi `.agent_tasks.json`), `project_rename` (đổi tên cả plan/task cũ + config/marker; `merge=true` để gộp), `plan_update(repo=…)` chuyển một plan sang project khác; `project_info` / `project_update` (mô tả) / `project_path_add` / `project_path_remove` (một project có thể có nhiều đường dẫn) / `project_install` (khai báo đường dẫn + cài lại hook/MCP khi thiếu; repo tự tắt hook/MCP thì chỉ báo); `system_info` = phiên bản, MCP, hook, DB, config.
+- Quản lý project qua MCP: `project_list`, `project_add` (gắn tên cho thư mục; `marker=true` ghi `.agent_tasks.json`), `project_rename` (đổi tên cả plan/task cũ + config/marker; `merge=true` để gộp), `plan_update(repo=…)` chuyển một plan sang project khác; `project_info` / `project_update` (mô tả, `add_path` / `remove_path` — một project có thể có nhiều đường dẫn) / `project_install` (khai báo đường dẫn + cài lại hook/MCP khi thiếu; repo tự tắt hook/MCP thì chỉ báo); `system_info` = phiên bản, MCP, hook, DB, config.
 - Dashboard: nút ⚙ (bên trái EN/VI) mở trang Hệ thống, chấm màu = sức khoẻ; ⓘ cạnh tên project mở drawer project (mô tả, đường dẫn, hook/MCP đã áp dụng ở đó chưa).
 - Gỡ: `python3 install.py uninstall` (giữ config + DB). Bỏ một project: `install.py remove <path>` hoặc xoá `.agent_tasks.json`.
 - Chạy dashboard ở foreground (để gỡ lỗi): `uv run --project . agent-tasks-dashboard`; log ở `dashboard.log` trong thư mục dữ liệu.

@@ -27,12 +27,14 @@ QUY TẮC BẮT BUỘC khi làm việc thuộc một plan/task:
    Không bao giờ dừng khi task của mình còn in_progress mà không cập nhật.
 5. Giao subagent: truyền task_id cho subagent và yêu cầu nó tự task_start/task_progress/task_finish.
 6. Động tới ≥2 task cùng lúc (dời hạn, đổi trạng thái, đóng loạt, ghi chú…) → MỘT lần task_batch, không gọi lặp.
+7. User bảo "chạy liên tục / chạy hết plan / làm tới khi cần tôi" → autopilot(action="start", plan_id, allow=…) rồi
+   làm liên tiếp các task, KHÔNG dừng hỏi giữa task; chỉ dừng ở điểm cần người → autopilot(action="stop", reason).
 agent =nhãn người làm, ví dụ "main", "sub:<tên>".
 PHÂN BIỆT 2 nghĩa của "update/cập nhật":
 - "update version agent-tasks", "update/upgrade/cập nhật/nâng cấp agent-tasks" (tên phần mềm, không kèm mã task/plan), "cài bản mới agent-tasks",
   "pull agent-tasks mới" = NÂNG CẤP PHẦN MỀM → gọi upgrade_software. KHÔNG sửa task nào.
 - "cập nhật task T12", "update tiến độ", "báo cáo task", "cập nhật trạng thái" = TRẠNG THÁI TASK →
-  task_progress / task_finish / task_set_status / report.
+  task_progress / task_finish / task_update(status=…) / report.
 Không rõ nghĩa nào → hỏi lại 1 câu, không đoán."""
 
 mcp = _Server("agent_tasks", instructions=INSTRUCTIONS, log_level="WARNING")
@@ -132,14 +134,23 @@ def task_update(task_id: str, title: str | None = None, description: str | None 
                 parent: str | None = None, add_depends_on: list[str] | None = None,
                 remove_depends_on: list[str] | None = None, assignee: str | None = None,
                 docs: list[str] | None = None, add_docs: list[str] | None = None, due: str | None = None,
-                start: str | None = None, agent: str = "main") -> dict:
-    """Sửa nội dung/phụ thuộc/scope của task (không đổi trạng thái thực thi).
+                start: str | None = None, status: str | None = None, reason: str | None = None,
+                agent: str = "main") -> dict:
+    """Sửa nội dung/phụ thuộc/scope của task. status = điều phối tay: todo (mở lại / trả về hàng chờ) · cancelled ·
+    blocked (+reason) · done — KHÔNG dùng thay task_start/task_finish khi chính agent làm task.
     assignee: "agent" | "human". docs: thay toàn bộ danh sách tài liệu liên quan; add_docs: thêm vào.
     due: hạn chót "YYYY-MM-DD [HH:MM]" | "DD/MM"; "" = xoá hạn. Hạn đang ghi trong tiêu đề ("hạn 25/12") → chuyển
     sang due khi động tới task đó. start: ngày bắt đầu dự kiến (cùng định dạng due); "" = xoá."""
-    return _run(core.update_task, task_id, agent, title=title, description=description, acceptance=acceptance,
-                priority=priority, scope=scope, parent=parent, add_depends_on=add_depends_on,
-                remove_depends_on=remove_depends_on, assignee=assignee, docs=docs, add_docs=add_docs, due=due, start=start)
+    f = dict(title=title, description=description, acceptance=acceptance, priority=priority, scope=scope,
+             parent=parent, add_depends_on=add_depends_on, remove_depends_on=remove_depends_on, assignee=assignee,
+             docs=docs, add_docs=add_docs, due=due, start=start)
+
+    def go(con):
+        res = core.update_task(con, task_id, agent, **f) if any(v is not None for v in f.values()) else None
+        if status is not None:
+            res = core.set_status(con, task_id, status, reason, agent)
+        return res if res is not None else core.get_task(con, task_id)
+    return _run(go)
 
 
 @mcp.tool()
@@ -157,12 +168,21 @@ def plan_get(plan_id: str) -> dict:
 @mcp.tool()
 def plan_update(plan_id: str, title: str | None = None, goal: str | None = None, context: str | None = None,
                 source: str | None = None, docs: list[str] | None = None, add_docs: list[str] | None = None,
-                due: str | None = None, repo: str | None = None, agent: str = "main") -> dict:
+                due: str | None = None, repo: str | None = None, status: str | None = None,
+                agent: str = "main") -> dict:
     """Sửa thông tin plan: title, goal (mục tiêu), context (bối cảnh), source (file plan gốc);
+    status = "closed" (đóng/lưu trữ plan) | "active" (mở lại);
     docs = thay toàn bộ tài liệu liên quan, add_docs = thêm vào; due = deadline cả plan. "" = xoá trường đó.
     repo = chuyển plan sang project khác (task của plan đi theo). Đổi tên cả project thì dùng project_rename."""
-    return _run(core.update_plan, plan_id, agent, title=title, goal=goal, context=context, source=source,
-                docs=docs, add_docs=add_docs, due=due, repo=repo)
+    if status is not None and status not in ("closed", "active"):
+        return {"ok": False, "error": "status phải là closed | active"}
+
+    def go(con):
+        if status is not None:
+            core.set_plan_status(con, plan_id, status)
+        return core.update_plan(con, plan_id, agent, title=title, goal=goal, context=context, source=source,
+                                docs=docs, add_docs=add_docs, due=due, repo=repo)
+    return _run(go)
 
 
 @mcp.tool()
@@ -198,23 +218,21 @@ def project_info(name: str | None = None) -> dict:
 
 
 @mcp.tool()
-def project_update(name: str, description: str | None = None) -> dict:
-    """Sửa thông tin project: description = mô tả project (làm gì, cho ai, stack chính — vài câu); "" = xoá."""
-    return _run(core.update_project, name, description)
-
-
-@mcp.tool()
-def project_path_add(name: str, path: str, marker: bool = False, strict: bool | None = None) -> dict:
-    """Thêm một đường dẫn cho project có sẵn (một project có thể có nhiều đường dẫn: worktree đặt ngoài repo,
-    monorepo nhiều app, backend/frontend tách repo, ...). marker=true ghi .agent_tasks.json trong thư mục đó
-    (commit cho cả team); mặc định ghi config của máy này. Trả về danh sách đường dẫn + trạng thái."""
-    return _run(core.project_path_add, name, path, marker, strict)
-
-
-@mcp.tool()
-def project_path_remove(name: str, path: str) -> dict:
-    """Bỏ một đường dẫn của project khỏi config máy này (.agent_tasks.json trong repo thì chỉ báo để xoá tay)."""
-    return _run(core.project_path_remove, name, path)
+def project_update(name: str, description: str | None = None, add_path: str | None = None,
+                   remove_path: str | None = None, marker: bool = False, strict: bool | None = None) -> dict:
+    """Sửa project: description = mô tả (làm gì, cho ai, stack chính — vài câu; "" = xoá).
+    add_path = thêm một đường dẫn (một project có thể có nhiều: worktree ngoài repo, monorepo, backend/frontend
+    tách repo…); marker=true ghi .agent_tasks.json trong thư mục đó (commit cho cả team), mặc định ghi config máy
+    này; strict áp cho đường dẫn đó. remove_path = bỏ một đường dẫn khỏi config máy này (.agent_tasks.json trong
+    repo thì chỉ báo để xoá tay). Trả về thông tin project kèm danh sách đường dẫn + trạng thái."""
+    def go(con):
+        out = {}
+        if add_path:
+            out["added"] = core.project_path_add(con, name, add_path, marker, strict)
+        if remove_path:
+            out["removed"] = core.project_path_remove(con, name, remove_path)
+        return {**core.update_project(con, name, description), **out}
+    return _run(go)
 
 
 @mcp.tool()
@@ -233,12 +251,6 @@ def system_info() -> dict:
     """Tình trạng agent_tasks trên máy này: phiên bản (version, commit, chậm hơn GitHub?), MCP/hook/skill của
     Claude Code và Codex, DB (vị trí, dung lượng, số bản ghi), config, dashboard, project. status: ok|warn|err."""
     return _run(core.system_info)
-
-
-@mcp.tool()
-def plan_close(plan_id: str, status: str = "closed") -> dict:
-    """Đóng/lưu trữ plan (status: closed | active)."""
-    return _run(core.set_plan_status, plan_id, status)
 
 
 @mcp.tool()
@@ -281,13 +293,26 @@ def task_finish(task_id: str, status: str, summary: str, outputs: list[str] | No
     lý do chặn, bước tiếp theo). outputs: file/commit/MR/link. Trả về các task vừa được mở khoá.
     Khi blocked/failed: NÊN có why (tại sao — 1 câu, người không đọc code vẫn hiểu) và action (cần làm gì /
     phương án cần chốt, ngắn gọn) → hiện ở mục Cần chú ý của dashboard; tự đóng khi task đổi trạng thái."""
-    return _run(core.finish_task, task_id, status, summary, outputs, agent, _sid(), why, action)
+    res = _run(core.finish_task, task_id, status, summary, outputs, agent, _sid(), why, action)
+    return _with_autopilot(res, task_id)
 
 
-@mcp.tool()
-def task_set_status(task_id: str, status: str, reason: str | None = None, agent: str = "main") -> dict:
-    """Điều phối thủ công: todo (mở lại/trả về hàng chờ), cancelled, blocked(+reason), done."""
-    return _run(core.set_status, task_id, status, reason, agent)
+def _with_autopilot(res: dict, task_id: str | None = None, plan_id: str | None = None) -> dict:
+    """Plan đang chạy liên tục → đính `autopilot` (task kế tiếp / nên dừng) vào kết quả để agent đi tiếp ngay."""
+    if not isinstance(res, dict) or res.get("ok") is False:
+        return res
+    con = _con()
+    try:
+        if task_id and not plan_id:
+            plan_id = con.execute("SELECT plan_id FROM tasks WHERE id=?", (core.tid(task_id),)).fetchone()[0]
+        hint = core.autopilot_hint(con, plan_id)
+        if hint:
+            res["autopilot"] = hint
+    except Exception:
+        pass
+    finally:
+        con.close()
+    return res
 
 
 @mcp.tool()
@@ -298,12 +323,12 @@ def task_note(task_id: str, message: str, agent: str = "main") -> dict:
 
 @mcp.tool()
 def task_batch(ops: list[dict], atomic: bool = False, agent: str = "main") -> dict:
-    """Cập nhật NHIỀU task trong MỘT lần gọi — dùng thay cho gọi lặp task_update/task_set_status/task_finish/
+    """Cập nhật NHIỀU task trong MỘT lần gọi — dùng thay cho gọi lặp task_update/task_finish/
     task_progress/task_note/task_start khi động tới ≥2 task.
     ops: [{op, task_id: "T12" | task_ids: ["T12","T13"], ...trường của op, agent?}]
       update     : title, description, acceptance, priority, scope, parent, add_depends_on, remove_depends_on,
                    assignee, docs, add_docs, due, start   (như task_update)
-      set_status : status, reason                          (như task_set_status)
+      set_status : status, reason                          (như task_update(status=…))
       finish     : status, summary, outputs, why, action   (như task_finish)
       progress   : message, percent, milestone             (như task_progress)
       note       : message                                 (như task_note)
@@ -311,7 +336,32 @@ def task_batch(ops: list[dict], atomic: bool = False, agent: str = "main") -> di
     task_ids = áp cùng thao tác cho nhiều task (vd. dời hạn 5 task, huỷ cả loạt). Lệnh chạy theo thứ tự.
     atomic=false (mặc định): lệnh lỗi được bỏ qua, phần còn lại vẫn ghi; atomic=true: một lỗi → không ghi gì.
     Trường lạ / op sai bị từ chối trước khi ghi bất cứ gì. Trả về results từng lệnh + unlocked."""
-    return _run(core.batch_tasks, ops, atomic, agent, _sid())
+    res = _run(core.batch_tasks, ops, atomic, agent, _sid())
+    fin = next((o.get("task_id") or (o.get("task_ids") or [None])[0] for o in ops
+                if isinstance(o, dict) and o.get("op") == "finish"), None)
+    return _with_autopilot(res, fin) if fin else res
+
+
+@mcp.tool()
+def autopilot(action: str, plan_id: str | None = None, repo: str | None = None, allow: str | None = None,
+              reason: str | None = None, run_id: str | None = None, include_ended: bool = False,
+              agent: str = "main") -> dict | list[dict]:
+    """CHẠY LIÊN TỤC: agent làm hết task agent sẵn sàng của plan (task_next → task_start → task_finish → …), không
+    dừng hỏi giữa các task; hook Stop chặn dừng lượt khi plan còn task sẵn sàng. Dùng khi user nói "chạy liên tục",
+    "chạy hết plan", "làm tới khi cần tôi", "auto/autopilot".
+    action="start": plan_id (bỏ trống + repo = mọi plan của project); allow = những gì user cho làm không cần hỏi,
+      ghi đúng lời user (vd. "commit + push main; không deploy") — không tự nới rộng. Trả về run_id.
+    action="stop": reason bắt buộc (dừng vì sao / cần người làm gì); run_id hoặc plan_id để chỉ rõ lượt. Gọi khi tới
+      điểm cần người: hết task agent làm được · cần xác nhận hành động khó đảo ngược/ra bên ngoài ngoài allow ·
+      quyết định của user · đăng nhập/thao tác tay.
+    action="status": các lượt đang bật (include_ended=true: cả lượt đã dừng + lý do)."""
+    if action == "start":
+        return _run(core.autopilot_start, plan_id, repo, allow, agent, _sid())
+    if action == "stop":
+        return _run(core.autopilot_stop, reason, run_id, plan_id, agent, _sid())
+    if action == "status":
+        return _run(core.autopilot_status, include_ended)
+    return {"ok": False, "error": "action phải là start | stop | status"}
 
 
 @mcp.tool()

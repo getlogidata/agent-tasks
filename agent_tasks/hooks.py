@@ -62,11 +62,16 @@ def main():
     elif event == "prompt":
         core.session_touch(con, sid, data.get("cwd"), repo, turn=True, client="claude")
         held = core.session_tasks(con, sid)
+        msgs = []
         if held:
             ids = ", ".join(f"T{r['id']}" for r in held)
-            out({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
-                                        "additionalContext": f"[agent_tasks] Phiên này đang giữ {ids} (in_progress). "
-                                        "Cập nhật task_progress/task_finish trước khi kết thúc lượt."}})
+            msgs.append(f"[agent_tasks] Phiên này đang giữ {ids} (in_progress). "
+                        "Cập nhật task_progress/task_finish trước khi kết thúc lượt.")
+        auto = core.autopilot_brief(con, sid)
+        if auto:
+            msgs.append(auto)
+        if msgs:
+            out({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "\n".join(msgs)}})
 
     elif event == "post-tool":
         tool = data.get("tool_name", "")
@@ -77,12 +82,22 @@ def main():
             task_id = (data.get("tool_input") or {}).get("task_id")
             if task_id:
                 core.bind_session(con, task_id, sid)
+        elif tool.endswith("__autopilot") and "run_id" in txt:
+            import re  # tool_response có thể là JSON lồng trong content block (ngoặc kép bị escape)
+            m = re.search(r'run_id\W+(R\d+)', txt)
+            if m:
+                core.autopilot_bind(con, m.group(1), sid)
         elif tool in ("Edit", "Write", "NotebookEdit", "MultiEdit"):
             with core.tx(con):
                 con.execute("UPDATE sessions SET edited_at=? WHERE session_id=?", (core.now(), sid))
 
     elif event in ("stop", "subagent-stop"):
         if data.get("stop_hook_active"):
+            # đang chạy tiếp do hook chặn: chỉ xét chạy liên tục (có chống lặp riêng trong autopilot_check_stop)
+            if event == "stop":
+                reason = core.autopilot_check_stop(con, sid)
+                if reason:
+                    out({"decision": "block", "reason": reason})
             return
         s = con.execute("SELECT * FROM sessions WHERE session_id=?", (sid,)).fetchone()
         turn_ts = (s["turn_started_at"] if s else None) or 0
@@ -101,8 +116,14 @@ def main():
                 out({"decision": "block", "reason":
                      "[agent_tasks] Lượt này có sửa file nhưng không gắn task nào. Nếu là việc thuộc plan: "
                      "task_start/plan_create rồi task_finish. Nếu chỉ là sửa lặt vặt: nói rõ một câu rồi dừng."})
+                return
+        if event == "stop":
+            reason = core.autopilot_check_stop(con, sid)
+            if reason:
+                out({"decision": "block", "reason": reason})
 
     elif event == "session-end":
+        core.autopilot_end_session(con, sid)
         core.session_end(con, sid, "hook", "phiên Claude kết thúc khi task còn in_progress (hook tự chuyển)")
 
 

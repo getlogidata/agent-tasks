@@ -226,6 +226,9 @@ CREATE TABLE IF NOT EXISTS alerts(
   resolved_at REAL, resolved_by TEXT, resolution TEXT);
 CREATE TABLE IF NOT EXISTS projects(
   name TEXT PRIMARY KEY, description TEXT, created_at REAL, updated_at REAL);
+CREATE TABLE IF NOT EXISTS autoruns(
+  id INTEGER PRIMARY KEY, session_id TEXT, plan_id INTEGER, repo TEXT, actor TEXT, allow TEXT,
+  started_at REAL, last_block_at REAL, ended_at REAL, end_reason TEXT);
 CREATE INDEX IF NOT EXISTS ix_alerts_open ON alerts(resolved_at, task_id);
 CREATE INDEX IF NOT EXISTS ix_tasks_plan ON tasks(plan_id, status);
 CREATE INDEX IF NOT EXISTS ix_events_task ON events(task_id, ts);
@@ -1688,6 +1691,7 @@ def report(con, plan_id=None) -> dict:
         "waiting_on_deps": len(waiting),
         "human_ready": human_ready,
         "waves": waves(con, plan_id) if plan_id else None,
+        "autopilot": [_autorun_dict(con, r) for r in _active_runs(con, plan_id=plan_id)],
     }
 
 
@@ -1898,6 +1902,165 @@ def bind_session(con, task_id, session_id):
         con.execute("UPDATE tasks SET session_id=? WHERE id=?", (session_id, tid(task_id)))
         con.execute("UPDATE events SET session_id=? WHERE task_id=? AND session_id IS NULL "
                     "AND id=(SELECT MAX(id) FROM events WHERE task_id=?)", (session_id, tid(task_id), tid(task_id)))
+
+
+# ───────────────────────── chạy liên tục (autopilot) ─────────────────────────
+# Một phiên bật "chạy liên tục" cho 1 plan (hoặc cả project): hook Stop không cho agent dừng lượt khi plan còn
+# task agent sẵn sàng. Agent chỉ dừng ở điểm cần người: hết task agent làm được, hoặc gọi autopilot(action="stop").
+# MCP server không biết session_id của Claude → run tạo ra chưa gắn phiên, hook PostToolUse gắn sau (như task_start).
+
+def _autorun_dict(con, r) -> dict:
+    return dict(id=f"R{r['id']}", plan=f"P{r['plan_id']}" if r["plan_id"] else None, repo=r["repo"],
+                actor=r["actor"], allow=r["allow"], started=fmt_ts(r["started_at"]),
+                ended=fmt_ts(r["ended_at"]), end_reason=r["end_reason"],
+                session=(r["session_id"] or "")[:8] or None)
+
+
+def autopilot_start(con, plan_id=None, repo=None, allow=None, actor=None, session_id=None) -> dict:
+    if not plan_id and not repo:
+        raise TaskError("cần plan_id (hoặc repo) để biết chạy liên tục trên plan nào")
+    p = _plan_row(con, plan_id) if plan_id else None
+    ts = now()
+    with tx(con):
+        if session_id:  # một phiên chỉ có 1 chế độ chạy liên tục
+            con.execute("UPDATE autoruns SET ended_at=?, end_reason='thay bằng lượt chạy mới' "
+                        "WHERE session_id=? AND ended_at IS NULL", (ts, session_id))
+        cur = con.execute("INSERT INTO autoruns(session_id,plan_id,repo,actor,allow,started_at) VALUES(?,?,?,?,?,?)",
+                          (session_id, p["id"] if p else None, None if p else repo, actor, allow, ts))
+        if p:
+            _event(con, None, p["id"], "autopilot", "bật chạy liên tục" + (f" — được phép: {allow}" if allow else ""),
+                   actor=actor, session_id=session_id)
+    nxt = ready_tasks(con, plan_id, limit=10, repo=None if plan_id else repo)
+    return {"ok": True, "run_id": f"R{cur.lastrowid}",
+            "next_parallel_batch": [f"{t['id']} {t['title']}" for t in nxt["parallel_batch"]],
+            "rule": "Làm lần lượt: task_next → task_start → làm → task_finish → task_next… KHÔNG dừng hỏi giữa các "
+                    "task. Task bị chặn ⇒ task_finish(blocked, why, action) rồi làm task khác. Chỉ dừng khi hết task "
+                    "agent sẵn sàng, hoặc cần người xác nhận/làm tay ⇒ autopilot(action=\"stop\", reason) rồi báo user."}
+
+
+def autopilot_bind(con, run_id, session_id):
+    with tx(con):
+        r = con.execute("SELECT * FROM autoruns WHERE id=?", (int(str(run_id).lstrip("Rr")),)).fetchone()
+        if not r or r["ended_at"]:
+            return
+        con.execute("UPDATE autoruns SET ended_at=?, end_reason='thay bằng lượt chạy mới' "
+                    "WHERE session_id=? AND ended_at IS NULL AND id<>?", (now(), session_id, r["id"]))
+        con.execute("UPDATE autoruns SET session_id=? WHERE id=?", (session_id, r["id"]))
+
+
+def _active_runs(con, session_id=None, run_id=None, plan_id=None):
+    q, a = "SELECT * FROM autoruns WHERE ended_at IS NULL", []
+    if run_id:
+        q += " AND id=?"
+        a.append(int(str(run_id).lstrip("Rr")))
+    if session_id:
+        q += " AND session_id=?"
+        a.append(session_id)
+    if plan_id:
+        q += " AND plan_id=?"
+        a.append(pid(plan_id))
+    return con.execute(q + " ORDER BY id DESC", a).fetchall()
+
+
+def autopilot_stop(con, reason, run_id=None, plan_id=None, actor=None, session_id=None) -> dict:
+    """Tắt chạy liên tục. Không chỉ run_id/plan_id: tắt run của phiên này; không xác định được phiên thì
+    tắt run mới nhất chưa gắn phiên hoặc run duy nhất đang bật."""
+    if not reason or len(reason.strip()) < 3:
+        raise TaskError("reason bắt buộc: dừng vì sao / cần người làm gì")
+    rows = _active_runs(con, session_id=session_id, run_id=run_id, plan_id=plan_id)
+    if not rows and not (run_id or plan_id or session_id):
+        rows = _active_runs(con)
+        rows = [r for r in rows if not r["session_id"]][:1] or (rows if len(rows) == 1 else [])
+    if not rows:
+        raise TaskError("không có lượt chạy liên tục nào đang bật khớp" +
+                        ("" if (run_id or plan_id) else " — chỉ rõ run_id hoặc plan_id"))
+    ts = now()
+    with tx(con):
+        for r in rows:
+            con.execute("UPDATE autoruns SET ended_at=?, end_reason=? WHERE id=?", (ts, reason, r["id"]))
+            if r["plan_id"]:
+                _event(con, None, r["plan_id"], "autopilot", f"dừng chạy liên tục: {_short(reason, 160)}",
+                       actor=actor, session_id=session_id)
+    return {"ok": True, "stopped": [f"R{r['id']}" for r in rows]}
+
+
+def autopilot_status(con, include_ended=False, limit=20) -> list[dict]:
+    q = "SELECT * FROM autoruns" + ("" if include_ended else " WHERE ended_at IS NULL") + " ORDER BY id DESC LIMIT ?"
+    return [_autorun_dict(con, r) for r in con.execute(q, (limit,))]
+
+
+def _run_scope(r) -> tuple:
+    return (r["plan_id"], None) if r["plan_id"] else (None, r["repo"])
+
+
+def autopilot_hint(con, plan_id) -> dict | None:
+    """Gợi ý đính vào kết quả task_finish khi plan đang chạy liên tục — để agent đi tiếp ngay."""
+    rows = _active_runs(con, plan_id=plan_id) if plan_id else []
+    if not rows:
+        return None
+    nxt = ready_tasks(con, plan_id, limit=5)["parallel_batch"]
+    if nxt:
+        return {"run_id": f"R{rows[0]['id']}", "next": [f"{t['id']} {t['title']}" for t in nxt],
+                "do": "Chạy liên tục đang bật: task_start task kế tiếp ngay, không dừng lượt để hỏi."}
+    return {"run_id": f"R{rows[0]['id']}", "next": [],
+            "do": "Hết task agent sẵn sàng trong plan: autopilot(action='stop', reason=…còn chờ gì/ai) rồi báo user."}
+
+
+def autopilot_check_stop(con, session_id) -> str | None:
+    """Hook Stop: lý do chặn dừng (agent phải làm tiếp) hoặc None (được dừng).
+    Chống lặp: đã chặn 1 lần mà từ đó phiên không động tới task nào ⇒ cho dừng (agent đang chờ người)."""
+    rows = _active_runs(con, session_id=session_id)
+    if not rows:
+        return None
+    r = rows[0]
+    plan_id, repo = _run_scope(r)
+    ts = now()
+    if plan_id and _plan_row(con, plan_id)["status"] != "active":
+        autopilot_stop(con, "plan đã đóng", run_id=r["id"], actor="hook", session_id=session_id)
+        return None
+    if r["last_block_at"]:
+        moved = con.execute("SELECT 1 FROM events e JOIN tasks t ON t.id=e.task_id WHERE t.session_id=? AND e.ts>? "
+                            "LIMIT 1", (session_id, r["last_block_at"])).fetchone()
+        if not moved:
+            return None
+    nxt = ready_tasks(con, plan_id, limit=5, repo=repo)["parallel_batch"]
+    if not nxt:
+        q, a = "SELECT COUNT(*) FROM tasks WHERE status NOT IN ('done','cancelled')", []
+        if plan_id:
+            q += " AND plan_id=?"
+            a.append(plan_id)
+        else:
+            q += " AND repo=?"
+            a.append(repo)
+        if not con.execute(q, a).fetchone()[0]:
+            autopilot_stop(con, "plan đã xong hết task", run_id=r["id"], actor="hook", session_id=session_id)
+        return None
+    with tx(con):
+        con.execute("UPDATE autoruns SET last_block_at=? WHERE id=?", (ts, r["id"]))
+    scope = f"P{plan_id}" if plan_id else f"project {repo}"
+    allow = f" Được phép làm không cần hỏi: {r['allow']}." if r["allow"] else ""
+    return (f"[agent_tasks] Chế độ CHẠY LIÊN TỤC đang bật ({scope}, R{r['id']}) và còn task sẵn sàng: "
+            + "; ".join(f"{t['id']} {t['title']}" for t in nxt)
+            + ". Làm tiếp ngay: task_start → làm → task_finish, không dừng để hỏi giữa các task." + allow
+            + " Chỉ dừng nếu thật sự cần người (xác nhận hành động khó đảo ngược/ra bên ngoài ngoài phạm vi được phép, "
+              "quyết định của user, đăng nhập/thao tác tay) — khi đó: task_finish(blocked, why, action) hoặc "
+              "autopilot(action='stop', reason) rồi mới dừng. User vừa hỏi việc khác ⇒ trả lời rồi dừng bình thường.")
+
+
+def autopilot_brief(con, session_id) -> str | None:
+    rows = _active_runs(con, session_id=session_id)
+    if not rows:
+        return None
+    r = rows[0]
+    scope = f"P{r['plan_id']}" if r["plan_id"] else f"project {r['repo']}"
+    return (f"[agent_tasks] Phiên này đang CHẠY LIÊN TỤC {scope} (R{r['id']})"
+            + (f", được phép: {r['allow']}" if r["allow"] else "")
+            + ". Làm hết task agent sẵn sàng, chỉ dừng ở điểm cần người (autopilot(action='stop') khi dừng hẳn).")
+
+
+def autopilot_end_session(con, session_id):
+    if _active_runs(con, session_id=session_id):
+        autopilot_stop(con, "phiên Claude kết thúc", actor="hook", session_id=session_id)
 
 
 def list_sessions(con, hours=24) -> list[dict]:

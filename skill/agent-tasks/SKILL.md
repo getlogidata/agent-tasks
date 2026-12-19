@@ -1,6 +1,6 @@
 ---
 name: agent-tasks
-description: Quy trình bắt buộc quản lý task qua MCP agent_tasks (mọi project đã bật agent_tasks — có khối [agent_tasks] đầu phiên) — lập plan từ research/plan thành task có phụ thuộc/task con/scope, chọn task chạy song song, nhận task, báo tiến độ ở mốc, kết thúc task, giao subagent, báo cáo; xem/tạo/đổi tên project, chuyển plan sang project khác. Dùng khi có plan/research cần triển khai, khi user nói "lên task", "chia task", "chạy song song", "làm task T..", "báo cáo tiến độ", "task nào tiếp", hoặc trước khi bắt đầu sửa code thuộc một plan. Cũng dùng khi user nói "update version agent-tasks", "update/upgrade/cập nhật/nâng cấp agent-tasks" — đó là NÂNG CẤP PHẦN MỀM (gọi upgrade_software), không phải cập nhật trạng thái task.
+description: Quy trình bắt buộc quản lý task qua MCP agent_tasks (mọi project đã bật agent_tasks — có khối [agent_tasks] đầu phiên) — lập plan từ research/plan thành task có phụ thuộc/task con/scope, chọn task chạy song song, nhận task, báo tiến độ ở mốc, kết thúc task, giao subagent, báo cáo; xem/tạo/đổi tên project, chuyển plan sang project khác. Dùng khi có plan/research cần triển khai, khi user nói "lên task", "chia task", "chạy song song", "chạy liên tục", "chạy hết plan", "autopilot", "làm task T..", "báo cáo tiến độ", "task nào tiếp", hoặc trước khi bắt đầu sửa code thuộc một plan. Cũng dùng khi user nói "update version agent-tasks", "update/upgrade/cập nhật/nâng cấp agent-tasks" — đó là NÂNG CẤP PHẦN MỀM (gọi upgrade_software), không phải cập nhật trạng thái task.
 ---
 
 # agent-tasks
@@ -14,7 +14,7 @@ tên thư mục gốc của repo (gốc git), cũng là giá trị mặc định
 | User nói | Nghĩa | Làm |
 |---|---|---|
 | "**update version agent-tasks**", "update / upgrade / cập nhật / nâng cấp **agent-tasks**", "cài bản mới agent-tasks", "pull agent-tasks mới" | Nâng cấp phần mềm | `upgrade_software` → báo kết quả. `reloaded=true` ⇒ tool mới dùng được ngay; không có `reloaded` / `reloaded=false` ⇒ nhắc user `/mcp` → Reconnect `agent_tasks` (hoặc mở phiên mới). Không đụng task nào |
-| "cập nhật **task T12**", "update tiến độ", "cập nhật trạng thái", "báo cáo task" | Trạng thái task | `task_progress` / `task_finish` / `task_set_status` / `report` (nhiều task ⇒ `task_batch`) |
+| "cập nhật **task T12**", "update tiến độ", "cập nhật trạng thái", "báo cáo task" | Trạng thái task | `task_progress` / `task_finish` / `task_update(status=…)` / `report` (nhiều task ⇒ `task_batch`) |
 
 Dấu hiệu: có tên phần mềm `agent-tasks` (có gạch nối) và không kèm mã task/plan ⇒ nâng cấp. Không chắc ⇒ hỏi 1 câu.
 Không có tool `upgrade_software` (bản cũ) ⇒ chạy `python3 <thư mục repo agent-tasks>/install.py update`.
@@ -66,8 +66,8 @@ Tên project lấy theo: `.agent_tasks.json` (`name`) → `config.projects[].nam
 | "đổi tên project A thành B" | `project_rename(old, new)` — đổi cả plan/task cũ + config/marker. Trùng tên có sẵn ⇒ hỏi user có gộp không rồi `merge=true` |
 | "chuyển plan P3 sang project X" | `plan_update(plan_id, repo="X")` (task của plan đi theo) |
 | "chi tiết / cấu hình project X", "project X đã cài hook chưa" | `project_info(name)` — mô tả + từng đường dẫn kèm `state` (ok · global_missing · disabled · claimed · undeclared · missing) |
-| "mô tả project X là …" | `project_update(name, description)` |
-| "thêm đường dẫn … cho project X" (worktree ngoài repo, monorepo, repo tách) | `project_path_add(name, path)`; bỏ: `project_path_remove(name, path)` |
+| "mô tả project X là …" | `project_update(name, description=…)` |
+| "thêm đường dẫn … cho project X" (worktree ngoài repo, monorepo, repo tách) | `project_update(name, add_path=…)`; bỏ: `project_update(name, remove_path=…)` |
 | "cài / sửa agent-tasks cho project X", "bật hook cho thư mục …" | `project_install(name, paths=[…], dry_run=true)` → báo user việc sẽ làm → chạy lại không `dry_run`. Repo tự tắt hook/MCP chỉ nằm trong `warnings`: báo user, KHÔNG tự sửa file của repo |
 | "tình trạng agent-tasks", "version, DB, MCP thế nào" | `system_info()` |
 
@@ -88,6 +88,8 @@ task_finish(T, status, summary, outputs)
   cần chốt A·B) → hiện ở mục **Cần chú ý** theo khung Cái gì? · Tại sao? · Cần làm gì?. Mục tự đóng khi task đổi trạng thái.
 - Cần user quyết mà không chặn task ⇒ `alert_raise(what, why, action, task_id)`; đã chốt/hết hiệu lực ⇒ `alert_resolve(id, resolution)`.
 - Phát hiện ảnh hưởng task khác ⇒ `task_note` vào task đó, hoặc `task_add`/`task_update` (thêm phụ thuộc).
+- Điều phối tay (mở lại · huỷ · chặn · trả về hàng chờ một task) ⇒ `task_update(task_id, status=…, reason=…)`.
+  Đóng / mở lại cả plan ⇒ `plan_update(plan_id, status="closed"|"active")`.
 - Hook Stop chặn kết thúc lượt nếu task bạn giữ còn `in_progress` mà lượt này chưa cập nhật.
 
 ### Cập nhật nhiều task một lần — `task_batch`
@@ -109,6 +111,34 @@ task_batch(ops=[
 - `atomic=false` (mặc định): lệnh lỗi bỏ qua, phần còn lại vẫn ghi — đọc `results[].ok/error`.
   `atomic=true`: một lỗi ⇒ không ghi gì (dùng khi các thay đổi phải đi cùng nhau).
 - Op sai / trường lạ bị từ chối trước khi ghi bất cứ gì. `unlocked` gộp từ mọi `finish(done)`.
+
+## 2b. Chạy liên tục (autopilot) — làm hết plan, chỉ dừng khi cần người
+
+User nói "**chạy liên tục**", "chạy hết plan P3", "làm tới khi cần tôi", "auto", "autopilot", "đừng dừng mỗi task" ⇒
+
+1. `autopilot(action="start", plan_id, allow=<đúng lời user cho phép, vd. "commit + push main; không deploy">)` → nhớ `run_id`.
+   Không rõ plan nào ⇒ hỏi 1 câu. User không nói gì về push/deploy ⇒ bỏ trống `allow` (= phải hỏi những việc đó).
+2. Vòng lặp, KHÔNG dừng lượt / không hỏi "làm tiếp không?" giữa các task:
+   `task_next` → `task_start` → làm + `task_progress` → `task_finish` → đọc `autopilot.next` trong kết quả → task kế.
+   Giữa hai task chỉ in 1 dòng ("✓ T12 xong — sang T13"), không tóm tắt dài.
+3. **Một task bị chặn không dừng cả plan**: `task_finish(blocked, why, action)` (hoặc tách phần việc tay thành task
+   `assignee="human"` bằng `task_add`) rồi làm tiếp task khác còn sẵn sàng.
+4. **Chỉ dừng hẳn** khi rơi vào một trong các điểm cần người, VÀ không còn task agent nào làm được mà không phụ thuộc nó:
+   - hết task agent sẵn sàng (còn lại là task 👤 Người, chờ task bị chặn, hoặc plan xong);
+   - hành động khó đảo ngược / ra bên ngoài **ngoài `allow`**: deploy, push/merge lên nhánh chính, xoá dữ liệu/tài
+     nguyên, migration production, gửi mail/tin cho người thật, thanh toán, đổi cấu hình server/DNS/secret;
+   - cần user quyết định (phương án A/B ảnh hưởng sản phẩm, chi phí, phạm vi) mà tài liệu/code không trả lời được;
+   - cần đăng nhập, cấp quyền, OTP, thao tác tay trên giao diện;
+   - task `failed` sau 2 lần sửa không qua, hoặc acceptance không kiểm được;
+   - user ngắt / hỏi việc khác.
+   Dừng = `task_finish(blocked|paused, why, action)` cho task đang dở → `autopilot(action="stop", reason, run_id)` →
+   báo user ≤ 6 dòng: đã xong gì, dừng vì sao, cần user làm/chốt gì (câu hỏi cuối tách đoạn riêng).
+5. Hook Stop **chặn dừng lượt** khi phiên đang chạy liên tục mà plan còn task sẵn sàng — thấy lời nhắc đó thì làm tiếp,
+   hoặc nếu thật sự cần người thì làm bước 4. (Chặn 1 lần mà lượt sau không động tới task nào ⇒ hook cho dừng.)
+   Plan hết task hẳn ⇒ hook tự tắt chế độ; phiên đóng ⇒ tự tắt.
+6. User quay lại sau khi xử lý xong điểm dừng ("tiếp đi", "đã duyệt") ⇒ `autopilot(action="start")` lại cùng plan.
+   Xem đang bật ở đâu: `autopilot(action="status")` (hoặc `report(plan_id).autopilot`).
+7. Muốn nhanh hơn: các task trong `parallel_batch` giao subagent song song (mục 3), agent chính vẫn giữ vòng lặp.
 
 ## 3. Chạy song song
 
