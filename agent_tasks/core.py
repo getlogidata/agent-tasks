@@ -29,6 +29,9 @@ OPEN = ("todo", "in_progress", "paused", "blocked", "failed")
 CLOSED = ("done", "cancelled")
 DUE_SOON_H = 48  # còn ≤ 48 giờ = "sắp đến hạn"
 ASSIGNEES = ("agent", "human")  # ai làm task: AI Agent (mặc định) hay Người
+# task blocked đang chờ gì: bên ngoài (khách/đối tác/bên thứ ba) · Người trong nhóm · kẹt kỹ thuật.
+# (Khác `waiting_on` trong task_dict = danh sách phụ thuộc chưa xong.)
+BLOCKED_ON = ("external", "human", "tech")
 
 
 def norm_assignee(v) -> str:
@@ -43,7 +46,7 @@ def norm_assignee(v) -> str:
 
 def load_config() -> dict:
     cfg = {"projects": [], "all_git_repos": False, "strict": False, "stale_minutes": 30,
-           "dashboard_port": 8765, "db": str(DATA_DIR / "tasks.db")}
+           "review_stale_days": 7, "review_after_days": 7, "dashboard_port": 8765, "db": str(DATA_DIR / "tasks.db")}
     if CONFIG_PATH.exists():
         cfg.update(json.loads(CONFIG_PATH.read_text(encoding="utf-8")))
     cfg["projects"] = cfg.get("projects", []) + cfg.pop("repos", [])  # tương thích khoá cũ
@@ -203,13 +206,15 @@ def resolve_project(cwd: str | None, cfg: dict | None = None) -> dict | None:
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS plans(
   id INTEGER PRIMARY KEY, title TEXT NOT NULL, goal TEXT, source TEXT, repo TEXT,
-  status TEXT NOT NULL DEFAULT 'active', created_at REAL, updated_at REAL, context TEXT, docs TEXT DEFAULT '[]');
+  status TEXT NOT NULL DEFAULT 'active', created_at REAL, updated_at REAL, context TEXT, docs TEXT DEFAULT '[]',
+  reviewed_at REAL, superseded_by INTEGER);
 CREATE TABLE IF NOT EXISTS tasks(
   id INTEGER PRIMARY KEY, plan_id INTEGER REFERENCES plans(id), parent_id INTEGER REFERENCES tasks(id),
   key TEXT, title TEXT NOT NULL, description TEXT, acceptance TEXT, repo TEXT,
   scope TEXT DEFAULT '[]', priority INTEGER DEFAULT 2, status TEXT NOT NULL DEFAULT 'todo',
   progress INTEGER DEFAULT 0, owner TEXT, session_id TEXT, blocked_reason TEXT,
   summary TEXT, outputs TEXT DEFAULT '[]', assignee TEXT DEFAULT 'agent', docs TEXT DEFAULT '[]', due_at REAL, start_at REAL,
+  blocked_on TEXT, follow_up_at REAL, wake_at REAL,
   created_at REAL, started_at REAL, updated_at REAL, finished_at REAL, last_event_at REAL);
 CREATE TABLE IF NOT EXISTS deps(
   task_id INTEGER NOT NULL REFERENCES tasks(id), depends_on INTEGER NOT NULL REFERENCES tasks(id),
@@ -295,6 +300,27 @@ def parse_start(v) -> float | None:
     return parse_due(v, start=True)
 
 
+def parse_when(v) -> float | None:
+    """Mốc hẹn (wake / follow_up): '+2d' | '+12h' | '+30m' tính từ bây giờ, hoặc như parse_start (chỉ ngày → 00:00).
+    '' / 'none' → None (xoá hẹn)."""
+    if isinstance(v, str):
+        m = re.fullmatch(r"\+\s*(\d+(?:\.\d+)?)\s*([dhm])", v.strip().lower())
+        if m:
+            return now() + float(m.group(1)) * {"d": 86400, "h": 3600, "m": 60}[m.group(2)]
+    return parse_due(v, start=True)
+
+
+def _norm_blocked_on(v) -> str | None:
+    s = str(v or "").strip().lower()
+    if s in ("", "none", "null", "clear"):
+        return None
+    s = {"ext": "external", "bên ngoài": "external", "khách": "external", "người": "human", "nguoi": "human",
+         "kỹ thuật": "tech", "ky thuat": "tech", "technical": "tech"}.get(s, s)
+    if s not in BLOCKED_ON:
+        raise TaskError(f"blocked_on phải là {' | '.join(BLOCKED_ON)}, nhận {v!r}")
+    return s
+
+
 def fmt_start(ts: float | None) -> str | None:
     if not ts:
         return None
@@ -313,14 +339,16 @@ def connect(path: str | None = None) -> sqlite3.Connection:
     con.executescript(SCHEMA)
     cols = {r[1] for r in con.execute("PRAGMA table_info(tasks)")}
     for col, ddl in (("assignee", "TEXT DEFAULT 'agent'"), ("docs", "TEXT DEFAULT '[]'"), ("due_at", "REAL"),
-                     ("start_at", "REAL")):  # nâng cấp DB cũ
+                     ("start_at", "REAL"), ("blocked_on", "TEXT"), ("follow_up_at", "REAL"),
+                     ("wake_at", "REAL")):  # nâng cấp DB cũ
         if col not in cols:
             try:
                 con.execute(f"ALTER TABLE tasks ADD COLUMN {col} {ddl}")
             except sqlite3.OperationalError:  # phiên khác vừa thêm cùng lúc
                 pass
     pcols = {r[1] for r in con.execute("PRAGMA table_info(plans)")}
-    for col, ddl in (("context", "TEXT"), ("docs", "TEXT DEFAULT '[]'"), ("due_at", "REAL")):  # nâng cấp DB cũ
+    for col, ddl in (("context", "TEXT"), ("docs", "TEXT DEFAULT '[]'"), ("due_at", "REAL"), ("reviewed_at", "REAL"),
+                     ("superseded_by", "INTEGER")):  # nâng cấp DB cũ
         if col not in pcols:
             try:
                 con.execute(f"ALTER TABLE plans ADD COLUMN {col} {ddl}")
@@ -549,6 +577,9 @@ def task_dict(con, r: sqlite3.Row, detail=False) -> dict:
     d["due_from"] = src  # None = hạn riêng của task; 'T<id>' = lấy từ task cha / task con
     d["due_own"] = fmt_due(r["due_at"])
     d["start"] = fmt_start(r["start_at"])  # bắt đầu dự kiến (kế hoạch); khác started = lúc bắt đầu thật
+    d["blocked_on"] = r["blocked_on"]  # external | human | tech (chỉ có nghĩa khi blocked)
+    d["follow_up"] = fmt_ts(r["follow_up_at"])  # ngày nhắc lại bên được chờ
+    d["wake"] = fmt_ts(r["wake_at"])  # hẹn giờ tự về hàng chờ (việc theo dõi/xác minh)
     d["due_state"] = _due_state(due, r["status"])
     d["due_in_h"] = round((due - now()) / 3600, 1) if due is not None else None
     d["has_children"] = bool(con.execute("SELECT 1 FROM tasks WHERE parent_id=? LIMIT 1", (r["id"],)).fetchone())
@@ -1206,7 +1237,8 @@ def add_tasks(con, plan_id, tasks, actor=None) -> dict:
 
 def update_task(con, task_id, actor=None, **f) -> dict:
     """Sửa thông tin (không đổi trạng thái thực thi): title, description, acceptance, priority, scope, parent,
-    assignee, docs (thay toàn bộ), add_docs, due ('' = xoá hạn), start ('' = xoá), add_depends_on, remove_depends_on."""
+    assignee, docs (thay toàn bộ), add_docs, due ('' = xoá hạn), start ('' = xoá), add_depends_on, remove_depends_on,
+    blocked_on (external|human|tech), follow_up / wake ('+2d' | ngày giờ; '' = xoá)."""
     task_id = tid(task_id)
     with tx(con):
         r = _task_row(con, task_id)
@@ -1227,6 +1259,15 @@ def update_task(con, task_id, actor=None, **f) -> dict:
         if f.get("assignee") is not None:
             sets.append("assignee=?")
             vals.append(norm_assignee(f["assignee"]))
+        if f.get("blocked_on") is not None:
+            sets.append("blocked_on=?")
+            vals.append(_norm_blocked_on(f["blocked_on"]))
+        if f.get("follow_up") is not None:
+            sets.append("follow_up_at=?")
+            vals.append(parse_when(f["follow_up"]))
+        if f.get("wake") is not None:
+            sets.append("wake_at=?")
+            vals.append(parse_when(f["wake"]))
         if f.get("docs") is not None or f.get("add_docs"):
             docs = list(f["docs"]) if f.get("docs") is not None else json.loads(r["docs"] or "[]")
             docs += [x for x in f.get("add_docs") or [] if x not in docs]
@@ -1271,8 +1312,8 @@ def start_task(con, task_id, actor, session_id=None, force=False) -> dict:
             raise TaskError(f"task cha T{anc[0]['id']} đang {anc[0]['status']}")
         ts = now()
         con.execute("UPDATE tasks SET status='in_progress', owner=?, session_id=COALESCE(?,session_id), "
-                    "started_at=COALESCE(started_at,?), finished_at=NULL, blocked_reason=NULL, updated_at=? "
-                    "WHERE id=?", (actor, session_id, ts, ts, task_id))
+                    "started_at=COALESCE(started_at,?), finished_at=NULL, blocked_reason=NULL, updated_at=?, "
+                    "blocked_on=NULL, follow_up_at=NULL, wake_at=NULL WHERE id=?", (actor, session_id, ts, ts, task_id))
         _event(con, task_id, r["plan_id"], "started", f"bắt đầu bởi {actor}" + (" (force)" if force else ""),
                r["progress"], actor, session_id)
         _autoresolve(con, task_id, "in_progress", actor)
@@ -1298,14 +1339,20 @@ def progress_task(con, task_id, message, percent=None, milestone=False, actor=No
 
 
 def finish_task(con, task_id, status, summary, outputs=None, actor=None, session_id=None,
-                why=None, action=None) -> dict:
+                why=None, action=None, blocked_on=None, follow_up=None, wake=None) -> dict:
     """Kết thúc lượt làm: done | failed | blocked | paused.
-    why/action (khi blocked/failed/paused): lý do + việc người điều phối cần làm/chốt → hiện ở mục Cần chú ý."""
+    why/action (khi blocked/failed/paused): lý do + việc người điều phối cần làm/chốt → hiện ở mục Cần chú ý.
+    blocked_on (khi blocked): external (chờ khách/bên ngoài) | human | tech. follow_up: ngày nhắc lại bên được chờ —
+    trước ngày đó mục Cần chú ý không nhắc. wake (khi paused/blocked): hẹn giờ tự về hàng chờ — cho việc theo dõi /
+    xác minh sau N giờ/ngày, thay vì paused vô thời hạn. Nhận '+2d' | '+12h' | 'YYYY-MM-DD [HH:MM]'."""
     task_id = tid(task_id)
     if status not in ("done", "failed", "blocked", "paused"):
         raise TaskError("status phải là done | failed | blocked | paused")
     if not summary or len(summary.strip()) < 5:
         raise TaskError("summary bắt buộc: kết quả / lý do / bước tiếp theo")
+    b_on = _norm_blocked_on(blocked_on) if status == "blocked" else None
+    fu = parse_when(follow_up) if status == "blocked" and follow_up is not None else None
+    wk = parse_when(wake) if status in ("blocked", "paused") and wake is not None else None
     with tx(con):
         r = _task_row(con, task_id)
         if status == "done":
@@ -1319,6 +1366,7 @@ def finish_task(con, task_id, status, summary, outputs=None, actor=None, session
             " finished_at=CASE WHEN ? IN ('done','failed') THEN ? ELSE NULL END, updated_at=? WHERE id=?",
             (status, summary, json.dumps(outputs or [], ensure_ascii=False), status, status, summary,
              status, ts, ts, task_id))
+        con.execute("UPDATE tasks SET blocked_on=?, follow_up_at=?, wake_at=? WHERE id=?", (b_on, fu, wk, task_id))
         _event(con, task_id, r["plan_id"], status, summary, 100 if status == "done" else r["progress"],
                actor or r["owner"], session_id, {"outputs": outputs} if outputs else None)
         _autoresolve(con, task_id, status, actor)
@@ -1365,6 +1413,10 @@ def set_status(con, task_id, status, reason=None, actor=None) -> dict:
                     "progress=CASE WHEN ?='done' THEN 100 ELSE progress END WHERE id=?",
                     (status, owner, reason if status == "blocked" else None, ts, status, ts, status, ts, status,
                      task_id))
+        if status not in ("blocked", "paused"):
+            con.execute("UPDATE tasks SET wake_at=NULL WHERE id=?", (task_id,))
+        if status != "blocked":
+            con.execute("UPDATE tasks SET blocked_on=NULL, follow_up_at=NULL WHERE id=?", (task_id,))
         _event(con, task_id, r["plan_id"], "status", f"{r['status']} → {status}" + (f": {reason}" if reason else ""),
                actor=actor)
         if status != r["status"]:
@@ -1385,18 +1437,216 @@ def get_task(con, task_id) -> dict:
     return task_dict(con, _task_row(con, tid(task_id)), detail=True)
 
 
+# ───────────────────────── thao tác cấu trúc (replan) ─────────────────────────
+
+def _not_running(r, what):
+    if r["status"] == "in_progress":
+        raise TaskError(f"T{r['id']} đang do '{r['owner']}' làm — task_finish/paused trước khi {what}")
+
+
+def split_task(con, task_id, parts, downstream_to=None, reason=None, actor=None) -> dict:
+    """Chia task thành các phần (task con). Task gốc thành task cha (giữ phụ thuộc của nó — task con kế thừa).
+    parts: [{key?, title, description?, acceptance?, scope?, priority?, assignee?, due?, start?, depends_on?
+    [key phần khác | "T<id>"], blocked_reason? (phần đang chờ → tạo sẵn blocked), blocked_on?, follow_up?, wake?}];
+    mặc định kế thừa scope/priority/assignee/repo của task gốc.
+    downstream_to = key / số thứ tự (0..) / "last" của phần mà task phía sau thật sự cần → task đang phụ thuộc task gốc
+    chuyển sang phụ thuộc phần đó (không còn chờ cả task gốc). Bỏ trống = task phía sau vẫn chờ mọi phần xong."""
+    task_id = tid(task_id)
+    if not isinstance(parts, list) or len(parts) < 2:
+        raise TaskError("parts phải có ≥ 2 phần")
+    with tx(con):
+        r = _task_row(con, task_id)
+        _not_running(r, "chia")
+        if r["status"] in CLOSED:
+            raise TaskError(f"T{task_id} đã {r['status']} — không chia task đã đóng")
+        if _children(con, task_id):
+            raise TaskError(f"T{task_id} đã có task con — thêm phần bằng task_add(parent=T{task_id})")
+        base = {"scope": json.loads(r["scope"] or "[]"), "priority": r["priority"], "assignee": r["assignee"],
+                "repo": r["repo"]}
+        extra = ("blocked_reason", "blocked_on", "follow_up", "wake")
+        rows = []
+        for i, pt in enumerate(parts):
+            if not isinstance(pt, dict) or not pt.get("title"):
+                raise TaskError(f"parts[{i}] thiếu title")
+            rows.append({**base, **{k: v for k, v in pt.items() if k not in extra}, "parent": f"T{task_id}"})
+        keymap = _insert_tasks(con, r["plan_id"], rows, r["repo"], actor)
+        ids = [keymap[pt.get("key") or f"#{i}"] for i, pt in enumerate(parts)]
+        for i, pt in enumerate(parts):
+            if pt.get("blocked_reason"):
+                con.execute("UPDATE tasks SET status='blocked', blocked_reason=?, blocked_on=?, follow_up_at=?, "
+                            "wake_at=? WHERE id=?",
+                            (pt["blocked_reason"], _norm_blocked_on(pt.get("blocked_on")),
+                             parse_when(pt["follow_up"]) if pt.get("follow_up") else None,
+                             parse_when(pt["wake"]) if pt.get("wake") else None, ids[i]))
+        moved = []
+        if downstream_to is not None:
+            if downstream_to == "last":
+                tgt = ids[-1]
+            elif isinstance(downstream_to, int) or str(downstream_to).isdigit():
+                k = int(downstream_to)
+                if not 0 <= k < len(ids):
+                    raise TaskError(f"downstream_to={downstream_to} ngoài khoảng 0..{len(ids) - 1}")
+                tgt = ids[k]
+            elif downstream_to in keymap:
+                tgt = keymap[downstream_to]
+            else:
+                raise TaskError(f"downstream_to={downstream_to!r} không phải key/số thứ tự của phần nào")
+            for (d,) in con.execute("SELECT task_id FROM deps WHERE depends_on=?", (task_id,)).fetchall():
+                con.execute("DELETE FROM deps WHERE task_id=? AND depends_on=?", (d, task_id))
+                _add_dep(con, d, tgt)
+                moved.append(f"T{d}")
+        # task gốc thành task cha: bỏ trạng thái chờ của chính nó, để tổng hợp từ task con
+        con.execute("UPDATE tasks SET status='todo', owner=NULL, blocked_reason=NULL, blocked_on=NULL, "
+                    "follow_up_at=NULL, wake_at=NULL, updated_at=? WHERE id=?", (now(), task_id))
+        _autoresolve(con, task_id, "todo", actor)
+        _event(con, task_id, r["plan_id"], "split",
+               f"chia thành {', '.join(f'T{x}' for x in ids)}" + (f"; task phía sau {', '.join(moved)} → T{tgt}"
+                                                                   if moved else "") + (f": {reason}" if reason else ""),
+               actor=actor, data={"parts": [f"T{x}" for x in ids], "downstream": moved})
+        _rollup_parent(con, task_id, actor)
+        _rollup_parent(con, r["parent_id"], actor)
+    return {"parts": {k: f"T{v}" for k, v in keymap.items()}, "downstream_moved": moved}
+
+
+def merge_task(con, task_id, into, reason=None, actor=None) -> dict:
+    """Gộp task_id vào task `into` (trùng việc): phụ thuộc của nó và task đang chờ nó chuyển sang `into`
+    (bỏ cạnh tạo vòng / tự phụ thuộc), rồi task_id → cancelled 'gộp vào T..'. Chỉ gộp task lá."""
+    task_id, into = tid(task_id), tid(into)
+    if task_id == into:
+        raise TaskError("không gộp task vào chính nó")
+    with tx(con):
+        r, t = _task_row(con, task_id), _task_row(con, into)
+        _not_running(r, "gộp")
+        if _children(con, task_id):
+            raise TaskError(f"T{task_id} có task con — chỉ gộp task lá (gộp từng task con, hoặc move)")
+        if t["status"] in CLOSED:
+            raise TaskError(f"T{into} đã {t['status']} — gộp vào task còn mở")
+        skipped = []
+        for (d,) in con.execute("SELECT depends_on FROM deps WHERE task_id=?", (task_id,)).fetchall():
+            if d != into and not _would_cycle(con, into, d):
+                con.execute("INSERT OR IGNORE INTO deps VALUES(?,?)", (into, d))
+            elif d != into:
+                skipped.append(f"T{into}→T{d}")
+        for (w,) in con.execute("SELECT task_id FROM deps WHERE depends_on=?", (task_id,)).fetchall():
+            con.execute("DELETE FROM deps WHERE task_id=? AND depends_on=?", (w, task_id))
+            if w != into and not _would_cycle(con, w, into):
+                con.execute("INSERT OR IGNORE INTO deps VALUES(?,?)", (w, into))
+            elif w != into:
+                skipped.append(f"T{w}→T{into}")
+        con.execute("DELETE FROM deps WHERE task_id=?", (task_id,))
+        msg = f"gộp vào T{into}" + (f": {reason}" if reason else "")
+        con.execute("UPDATE tasks SET status='cancelled', owner=NULL, summary=?, blocked_reason=NULL, blocked_on=NULL, "
+                    "follow_up_at=NULL, wake_at=NULL, finished_at=?, updated_at=? WHERE id=?",
+                    (msg, now(), now(), task_id))
+        _event(con, task_id, r["plan_id"], "merged", msg, actor=actor, data={"into": f"T{into}"})
+        _event(con, into, t["plan_id"], "note", f"nhận gộp từ T{task_id} {r['title']}"
+               + (f" (acceptance: {_short(r['acceptance'], 200)})" if r["acceptance"] else ""), actor=actor)
+        _autoresolve(con, task_id, "cancelled", actor)
+        _rollup_parent(con, r["parent_id"], actor)
+    return {"into": f"T{into}", "skipped_cycle": skipped}
+
+
+def move_task(con, task_id, plan_id, parent=None, reason=None, actor=None) -> dict:
+    """Chuyển task (cùng mọi task con) sang plan khác; giữ phụ thuộc (thành phụ thuộc liên plan).
+    parent = task cha mới trong plan đích (bỏ trống = gốc). Project theo plan đích nếu task đang theo plan cũ."""
+    task_id, dst = tid(task_id), pid(plan_id)
+    with tx(con):
+        r = _task_row(con, task_id)
+        if r["plan_id"] == dst and parent is None:
+            return {"plan": f"P{dst}", "moved": []}
+        src = _plan_row(con, r["plan_id"]) if r["plan_id"] else None
+        dp = _plan_row(con, dst)
+        new_parent = tid(parent) if parent else None
+        if new_parent:
+            pr = _task_row(con, new_parent)
+            if pr["plan_id"] != dst:
+                raise TaskError(f"T{new_parent} không thuộc P{dst}")
+            if new_parent == task_id or new_parent in _descendants(con, task_id):
+                raise TaskError("task cha mới không được là chính nó / task con của nó")
+        ids = [task_id] + _descendants(con, task_id)
+        for i in ids:
+            x = _task_row(con, i)
+            if x["status"] == "in_progress":
+                raise TaskError(f"T{i} đang do '{x['owner']}' làm — chuyển sau khi xong/paused")
+        for i in ids:
+            x = _task_row(con, i)
+            repo = dp["repo"] if (src and x["repo"] == src["repo"]) else x["repo"]
+            con.execute("UPDATE tasks SET plan_id=?, repo=?, updated_at=? WHERE id=?", (dst, repo, now(), i))
+        con.execute("UPDATE tasks SET parent_id=? WHERE id=?", (new_parent, task_id))
+        msg = f"chuyển P{r['plan_id']} → P{dst}" + (f" (cha T{new_parent})" if new_parent else "") \
+            + (f": {reason}" if reason else "")
+        _event(con, task_id, dst, "moved", msg, actor=actor, data={"from": f"P{r['plan_id']}", "tasks": len(ids)})
+        if src:
+            _event(con, None, src["id"], "moved", f"T{task_id} {r['title']}: {msg}", actor=actor)
+        _rollup_parent(con, r["parent_id"], actor)
+        _rollup_parent(con, new_parent, actor)
+    return {"plan": f"P{dst}", "moved": [f"T{i}" for i in ids]}
+
+
+def supersede_plan(con, plan_id, by, move_open=False, reason=None, actor=None) -> dict:
+    """Plan cũ bị plan `by` thay hướng: task còn mở được chuyển sang `by` (move_open=true: tất cả; danh sách
+    ["T12",…]: chỉ những task đó, còn lại huỷ) hoặc huỷ; ghi superseded_by + đóng plan cũ."""
+    old, new = pid(plan_id), pid(by)
+    if old == new:
+        raise TaskError("plan không thể thay chính nó")
+    with tx(con):
+        po, pn = _plan_row(con, old), _plan_row(con, new)
+        rows = con.execute("SELECT * FROM tasks WHERE plan_id=? AND status NOT IN ('done','cancelled')",
+                           (old,)).fetchall()
+        busy = [f"T{x['id']}" for x in rows if x["status"] == "in_progress"]
+        if busy:
+            raise TaskError(f"P{old} còn task đang chạy: {', '.join(busy)} — kết thúc trước khi supersede")
+        open_ids = {x["id"] for x in rows}
+        if move_open is True:
+            keep = {x["id"] for x in rows if x["parent_id"] not in open_ids}  # task gốc mở; con đi theo cha
+        elif isinstance(move_open, list):
+            keep = {tid(x) for x in move_open}
+            bad = keep - open_ids
+            if bad:
+                raise TaskError(f"không phải task mở của P{old}: {', '.join(f'T{x}' for x in sorted(bad))}")
+        else:
+            keep = set()
+        moved: list[str] = []
+        for i in sorted(keep):
+            if _task_row(con, i)["plan_id"] == old:
+                moved += move_task(con, i, new, reason=f"P{old} được thay bởi P{new}", actor=actor)["moved"]
+        cancelled = []
+        why = f"plan P{old} được thay bởi P{new}" + (f": {reason}" if reason else "")
+        for x in con.execute("SELECT * FROM tasks WHERE plan_id=? AND status NOT IN ('done','cancelled') "
+                             "ORDER BY id DESC", (old,)).fetchall():
+            con.execute("UPDATE tasks SET status='cancelled', owner=NULL, summary=COALESCE(summary,?), "
+                        "blocked_on=NULL, follow_up_at=NULL, wake_at=NULL, finished_at=?, updated_at=? WHERE id=?",
+                        (why, now(), now(), x["id"]))
+            _event(con, x["id"], old, "status", f"{x['status']} → cancelled: {why}", actor=actor)
+            _autoresolve(con, x["id"], "cancelled", actor)
+            cancelled.append(f"T{x['id']}")
+        con.execute("UPDATE plans SET status='closed', superseded_by=?, updated_at=? WHERE id=?", (new, now(), old))
+        _event(con, None, old, "superseded", why, actor=actor,
+               data={"by": f"P{new}", "moved": moved, "cancelled": cancelled})
+        _event(con, None, new, "plan_edited", f"nhận {len(moved)} task từ P{old} {po['title']} (supersede)",
+               actor=actor)
+    return {"plan": f"P{old}", "superseded_by": f"P{new}", "moved": moved, "cancelled": cancelled,
+            "new_title": pn["title"]}
+
+
 # ───────────────────────── batch ─────────────────────────
 
 _UPDATE_FIELDS = ("title", "description", "acceptance", "priority", "scope", "parent", "add_depends_on",
-                  "remove_depends_on", "assignee", "docs", "add_docs", "due", "start")
+                  "remove_depends_on", "assignee", "docs", "add_docs", "due", "start", "blocked_on", "follow_up",
+                  "wake")
 _BATCH_OPS = {  # op -> trường được phép (ngoài op/task_id/task_ids/agent)
     "update": _UPDATE_FIELDS,
     "set_status": ("status", "reason"),
-    "finish": ("status", "summary", "outputs", "why", "action"),
+    "finish": ("status", "summary", "outputs", "why", "action", "blocked_on", "follow_up", "wake"),
     "progress": ("message", "percent", "milestone"),
     "note": ("message",),
     "start": ("force",),
+    "split": ("parts", "downstream_to", "reason"),
+    "merge": ("into", "reason"),
+    "move": ("plan_id", "parent", "reason"),
+    "supersede": ("plan_id", "by", "move_open", "reason"),  # cấp plan: không cần task_id
 }
+_PLAN_OPS = ("supersede",)
 
 
 def _batch_one(con, op, task_id, o, actor, session_id) -> dict:
@@ -1409,7 +1659,8 @@ def _batch_one(con, op, task_id, o, actor, session_id) -> dict:
         return {"status": r["status"]}
     if op == "finish":
         r = finish_task(con, task_id, o.get("status"), o.get("summary"), o.get("outputs"), o.get("agent"),
-                        session_id, o.get("why"), o.get("action"))
+                        session_id, o.get("why"), o.get("action"), o.get("blocked_on"), o.get("follow_up"),
+                        o.get("wake"))
         return {"status": o.get("status"), "unlocked": r["unlocked"]}
     if op == "progress":
         progress_task(con, task_id, o.get("message"), o.get("percent"), bool(o.get("milestone")), o.get("agent"),
@@ -1418,17 +1669,127 @@ def _batch_one(con, op, task_id, o, actor, session_id) -> dict:
     if op == "note":
         note(con, task_id, o.get("message"), a)
         return {}
+    if op == "split":
+        return split_task(con, task_id, o.get("parts"), o.get("downstream_to"), o.get("reason"), a)
+    if op == "merge":
+        if not o.get("into"):
+            raise TaskError("merge cần into")
+        return merge_task(con, task_id, o["into"], o.get("reason"), a)
+    if op == "move":
+        if not o.get("plan_id"):
+            raise TaskError("move cần plan_id (plan đích)")
+        return move_task(con, task_id, o["plan_id"], o.get("parent"), o.get("reason"), a)
+    if op == "supersede":
+        if not o.get("plan_id") or not o.get("by"):
+            raise TaskError("supersede cần plan_id (plan cũ) và by (plan mới)")
+        return supersede_plan(con, o["plan_id"], o["by"], o.get("move_open") or False, o.get("reason"), a)
     r = start_task(con, task_id, a, session_id, bool(o.get("force")))  # op == "start"
     return {"status": r["task"]["status"]}
 
 
-def batch_tasks(con, ops, atomic=False, actor="main", session_id=None) -> dict:
+def _snap(con, plan_ids) -> dict[int, dict]:
+    """Ảnh chụp gọn các task của những plan (để so trước/sau một lượt replan)."""
+    out = {}
+    if not plan_ids:
+        return out
+    q = f"SELECT * FROM tasks WHERE plan_id IN ({','.join('?' * len(plan_ids))})"
+    for r in con.execute(q, list(plan_ids)):
+        out[r["id"]] = {"title": r["title"], "status": r["status"], "plan": f"P{r['plan_id']}",
+                        "parent": f"T{r['parent_id']}" if r["parent_id"] else None, "priority": r["priority"],
+                        "deps": [f"T{x}" for x in sorted(_deps(con, r["id"]))], "due": fmt_due(r["due_at"]),
+                        "assignee": r["assignee"], "blocked_on": r["blocked_on"],
+                        "follow_up": fmt_ts(r["follow_up_at"]), "wake": fmt_ts(r["wake_at"])}
+    return out
+
+
+def _replan_plans(con, replan, steps) -> set[int]:
+    ps = {pid(replan["plan_id"])}
+    for _i, op, t, o in steps:
+        if t:
+            r = con.execute("SELECT plan_id FROM tasks WHERE id=?", (tid(t),)).fetchone()
+            if r and r[0]:
+                ps.add(r[0])
+        for k in ("plan_id", "by"):
+            if op in ("move", "supersede") and o.get(k):
+                ps.add(pid(o[k]))
+    return ps
+
+
+def review_hint(con, repo=None, max_plans=3) -> str | None:
+    """Một dòng nhắc rà soát cho đầu phiên / task_next: plan active quá review_after_days chưa rà soát (tính từ
+    reviewed_at, không có thì từ lúc tạo), ưu tiên plan có task kẹt; plan đã hết task mà chưa đóng. None = không nhắc."""
+    cfg = load_config()
+    after, stale = float(cfg.get("review_after_days", 7)) * 86400, float(cfg.get("review_stale_days", 7)) * 86400
+    if after <= 0:
+        return None
+    ts = now()
+    q, a = "SELECT * FROM plans WHERE status='active'", []
+    if repo:
+        q += " AND repo=?"
+        a.append(repo)
+    due, empty = [], []
+    for p in con.execute(q, a).fetchall():
+        leaves = con.execute(f"SELECT * FROM tasks WHERE plan_id=? AND {_leaf_ids_sql()}", (p["id"],)).fetchall()
+        open_l = [r for r in leaves if r["status"] not in CLOSED]
+        if leaves and not open_l:
+            empty.append(f"P{p['id']}")
+            continue
+        ref = p["reviewed_at"] or p["created_at"] or ts
+        if not open_l or ts - ref <= after:
+            continue
+        stuck = sum(1 for r in open_l if r["status"] in ("blocked", "paused", "failed")
+                    and not any(r[c] and r[c] > ts for c in ("wake_at", "follow_up_at"))
+                    and ts - (r["last_event_at"] or r["updated_at"] or ts) > stale)
+        due.append((stuck, ts - ref, p["id"]))
+    if not due and not empty:
+        return None
+    due.sort(reverse=True)
+    parts = []
+    for stuck, age, i in due[:max_plans]:
+        parts.append(f"P{i} (chưa rà soát {round(age / 86400)} ngày" + (f", {stuck} task kẹt" if stuck else "") + ")")
+    msg = "[agent_tasks] Nên replan: " + ", ".join(parts) + (f" và {len(due) - max_plans} plan khác" if len(due) > max_plans else "") \
+        if parts else "[agent_tasks]"
+    if empty:
+        msg += ("." if parts else "") + f" {len(empty)} plan đã hết task nhưng chưa đóng ({', '.join(empty[:5])}" \
+               + ("…" if len(empty) > 5 else "") + ")"
+    return msg + ". Khi user muốn: plan_review → đề xuất → user chốt (không tự làm)."
+
+
+def replan_history(con, plan_id, limit=20) -> list[dict]:
+    """Các lượt replan / rà soát / supersede của plan (mới trước), kèm thay đổi trước/sau."""
+    out = []
+    for e in con.execute("SELECT * FROM events WHERE plan_id=? AND task_id IS NULL AND kind IN "
+                         "('replan','reviewed','superseded') ORDER BY id DESC LIMIT ?", (pid(plan_id), limit)):
+        d = json.loads(e["data"] or "{}")
+        out.append({"ts": fmt_ts(e["ts"]), "kind": e["kind"], "actor": e["actor"], "message": e["message"],
+                    "rationale": d.get("rationale"), "changes": d.get("changes") or [],
+                    "by": d.get("by"), "moved": d.get("moved"), "cancelled": d.get("cancelled")})
+    return out
+
+
+def mark_reviewed(con, plan_id, actor=None, note_msg=None) -> dict:
+    """Ghi nhận đã rà soát plan (không đổi gì) → reviewed_at = bây giờ; nhắc rà soát tính lại từ mốc này."""
+    r = _plan_row(con, plan_id)
+    with tx(con):
+        con.execute("UPDATE plans SET reviewed_at=? WHERE id=?", (now(), r["id"]))
+        _event(con, None, r["id"], "reviewed", note_msg or "đã rà soát plan", actor=actor)
+    return {"ok": True, "plan": f"P{r['id']}", "reviewed": fmt_ts(now())}
+
+
+def batch_tasks(con, ops, atomic=False, actor="main", session_id=None, replan=None) -> dict:
     """Nhiều thao tác trên nhiều task trong một lần gọi. ops: [{op, task_id | task_ids:[...], ...trường của op}].
-    op: update | set_status | finish | progress | note | start (trường như tool đơn tương ứng).
+    op: update | set_status | finish | progress | note | start (trường như tool đơn tương ứng)
+    | split | merge | move (thao tác cấu trúc trên task) | supersede (cấp plan, không cần task_id).
     task_ids = áp cùng thao tác cho nhiều task. atomic=True: một lệnh lỗi → huỷ toàn bộ;
-    False (mặc định): lệnh lỗi bị bỏ qua, các lệnh còn lại vẫn ghi, kết quả từng lệnh ở results."""
+    False (mặc định): lệnh lỗi bị bỏ qua, các lệnh còn lại vẫn ghi, kết quả từng lệnh ở results.
+    replan = {plan_id, rationale}: đây là một lượt replan đã được user chốt → ghi event 'replan' trên plan
+    (lý do + thay đổi trước/sau của từng task) và đặt reviewed_at của plan."""
     if not isinstance(ops, list) or not ops:
         raise TaskError("ops phải là danh sách khác rỗng")
+    if replan is not None:
+        if not isinstance(replan, dict) or not replan.get("plan_id") or not (replan.get("rationale") or "").strip():
+            raise TaskError("replan cần {plan_id, rationale} (lý do đã được user chốt)")
+        _plan_row(con, replan["plan_id"])
     # kiểm trước cú pháp toàn bộ lệnh, để lỗi gõ sai không ghi dở nửa chừng
     steps = []
     for i, o in enumerate(ops):
@@ -1440,6 +1801,9 @@ def batch_tasks(con, ops, atomic=False, actor="main", session_id=None) -> dict:
         bad = set(o) - {"op", "task_id", "task_ids", "agent", *_BATCH_OPS[op]}
         if bad:
             raise TaskError(f"ops[{i}] ({op}) có trường lạ: {', '.join(sorted(bad))}")
+        if op in _PLAN_OPS:
+            steps.append((i, op, None, o))
+            continue
         ids = o.get("task_ids") or ([o["task_id"]] if o.get("task_id") is not None else [])
         if isinstance(ids, (str, int)):
             ids = [ids]
@@ -1448,6 +1812,8 @@ def batch_tasks(con, ops, atomic=False, actor="main", session_id=None) -> dict:
         steps += [(i, op, f"T{tid(t)}", o) for t in ids]
 
     results, unlocked = [], []
+    rp_plans = _replan_plans(con, replan, steps) if replan else set()
+    before = _snap(con, rp_plans) if replan else {}
 
     def run_all():
         for i, op, t, o in steps:
@@ -1460,13 +1826,37 @@ def batch_tasks(con, ops, atomic=False, actor="main", session_id=None) -> dict:
             unlocked.extend(res.pop("unlocked", []))
             results.append(res)
 
-    if atomic:
+    def log_replan():
+        for x in results:  # plan đích của split/move/supersede có thể chưa nằm trong ảnh trước
+            for k in ("plan", "superseded_by"):
+                if x.get(k):
+                    rp_plans.add(pid(x[k]))
+        after = _snap(con, rp_plans)
+        changes = []
+        for i in sorted(set(before) | set(after)):
+            b, a = before.get(i), after.get(i)
+            if b != a:
+                diff = {k: [(b or {}).get(k), (a or {}).get(k)] for k in (a or b) if (b or {}).get(k) != (a or {}).get(k)}
+                changes.append({"task": f"T{i}", "title": (a or b)["title"], "new": b is None, "diff": diff})
+        P = pid(replan["plan_id"])
+        con.execute("UPDATE plans SET reviewed_at=? WHERE id=?", (now(), P))
+        _event(con, None, P, "replan", f"replan: {_short(replan['rationale'], 300)} ({len(changes)} task thay đổi)",
+               actor=actor, session_id=session_id,
+               data={"rationale": replan["rationale"], "ops": len(steps), "changes": changes})
+        return len(changes)
+
+    n_changed = None
+    if atomic or replan:
         with tx(con):
             run_all()
+            if replan:
+                n_changed = log_replan()
     else:
         run_all()
     failed = sum(1 for r in results if not r["ok"])
     out = {"ok": failed == 0, "applied": len(results) - failed, "failed": failed, "results": results}
+    if n_changed is not None:
+        out["replan"] = {"plan": f"P{pid(replan['plan_id'])}", "changed_tasks": n_changed}
     if unlocked:
         out["unlocked"] = list(dict.fromkeys(x for x in unlocked if x.split(" ", 1)[0] not in
                                              {r["task_id"] for r in results if r["op"] == "finish" and r["ok"]}))
@@ -1505,11 +1895,38 @@ def _scope_overlap(a: list[str], b: list[str]) -> bool:
     return False
 
 
+def wake_due(con, actor="auto") -> list[str]:
+    """Task paused/blocked có hẹn giờ (wake_at) đã tới → về todo (hàng chờ). Chạy lười mỗi lần đọc hàng chờ /
+    Cần chú ý, không cần cron. Trả các task vừa được đánh thức."""
+    rows = con.execute("SELECT id FROM tasks WHERE wake_at IS NOT NULL AND wake_at<=? AND status IN "
+                       "('paused','blocked')", (now(),)).fetchall()
+    out = []
+    for (i,) in rows:
+        try:
+            with tx(con):
+                r = _task_row(con, i)
+                if r["status"] not in ("paused", "blocked") or not r["wake_at"] or r["wake_at"] > now():
+                    continue
+                con.execute("UPDATE tasks SET status='todo', owner=NULL, blocked_reason=NULL, blocked_on=NULL, "
+                            "follow_up_at=NULL, wake_at=NULL, updated_at=? WHERE id=?", (now(), i))
+                _event(con, i, r["plan_id"], "woke", f"tới giờ hẹn ({fmt_ts(r['wake_at'])}): {r['status']} → todo",
+                       actor=actor)
+                _autoresolve(con, i, "todo", actor)
+                _rollup_parent(con, r["parent_id"], actor)
+                out.append(f"T{i}")
+        except sqlite3.OperationalError:  # DB đang bận / chỉ đọc: để lần đọc sau
+            break
+    return out
+
+
 def ready_tasks(con, plan_id=None, limit=10, repo=None, include_human=False) -> dict:
     """Task lá sẵn sàng chạy: todo/paused, phụ thuộc xong, cha không bị chặn,
     scope không đụng task đang chạy. Chọn tham lam thành 1 'đợt song song' không đụng scope nhau.
-    Mặc định bỏ task của Người (assignee=human) — agent không nhận; dashboard truyền include_human=True."""
-    q, a = "SELECT * FROM tasks WHERE status IN ('todo','paused')", []
+    Mặc định bỏ task của Người (assignee=human) — agent không nhận; dashboard truyền include_human=True.
+    Task paused còn hẹn giờ (wake_at chưa tới) và task của plan hoãn (on_hold) không nằm trong hàng chờ."""
+    wake_due(con)
+    q, a = ("SELECT * FROM tasks WHERE status IN ('todo','paused') AND (wake_at IS NULL OR wake_at<=?) "
+            "AND COALESCE(plan_id,0) NOT IN (SELECT id FROM plans WHERE status='on_hold')"), [now()]  # plan hoãn
     if not include_human:
         q += " AND COALESCE(assignee,'agent')<>'human'"
     if plan_id:
@@ -1577,7 +1994,8 @@ def waves(con, plan_id) -> list[list[str]]:
 
 
 def list_plans(con, include_closed=False) -> list[dict]:
-    q = "SELECT * FROM plans" + ("" if include_closed else " WHERE status='active'") + " ORDER BY id DESC"
+    # mặc định: plan đang mở + plan hoãn (on_hold — vẫn cần thấy để khỏi tạo trùng); include_closed: cả plan đã đóng
+    q = "SELECT * FROM plans" + ("" if include_closed else " WHERE status<>'closed'") + " ORDER BY id DESC"
     out = []
     for p in con.execute(q):
         cnt = dict(con.execute("SELECT status, COUNT(*) FROM tasks WHERE plan_id=? AND id NOT IN "
@@ -1647,6 +2065,8 @@ def get_plan(con, plan_id) -> dict:
             "source": r["source"], "docs": json.loads(r["docs"] or "[]"), "repo": r["repo"],
             "repo_path": _repo_path(con, r["repo"]), "status": r["status"],
             "created": fmt_ts(r["created_at"]), "updated": fmt_ts(r["updated_at"]), "last_event": fmt_ts(last),
+            "reviewed": fmt_ts(r["reviewed_at"]),
+            "superseded_by": f"P{r['superseded_by']}" if r["superseded_by"] else None,
             "created_by": created_by["actor"] if created_by else None,
             "planned_start": fmt_start(min(starts)) if starts else None,
             "planned_due": fmt_due(max(dues)) if dues else None,
@@ -1657,10 +2077,16 @@ def get_plan(con, plan_id) -> dict:
                               and (_eff_due(con, x)[0] or 0) > r["due_at"]),
             "actual_start": fmt_ts(min(acts)) if acts else None,
             "human_tasks": sum(1 for x in leaves if x["assignee"] == "human"),
-            "owners": owners, "repos": repos, "waves": waves(con, r["id"])}
+            "owners": owners, "repos": repos, "waves": waves(con, r["id"]),
+            "replans": replan_history(con, r["id"], 5)}
+
+
+PLAN_STATUSES = ("active", "on_hold", "closed")  # on_hold = hoãn: không vào hàng chờ, không bị nhắc rà soát
 
 
 def set_plan_status(con, plan_id, status) -> dict:
+    if status not in PLAN_STATUSES:
+        raise TaskError(f"status plan phải là {' | '.join(PLAN_STATUSES)}")
     with tx(con):
         con.execute("UPDATE plans SET status=?, updated_at=? WHERE id=?", (status, now(), pid(plan_id)))
         _event(con, None, pid(plan_id), "plan_status", status)
@@ -1738,14 +2164,17 @@ def raise_alert(con, what, why, action, task_id=None, plan_id=None, actor=None) 
 
 def _auto_key(t: dict, r) -> str:
     """Dấu vân tay của mục tự sinh: đổi khi tình huống đổi → mục đã ẩn sẽ hiện lại nếu có diễn biến mới."""
-    basis = r["last_event_at"] if t["kind"] == "stale" else (r["blocked_reason"] or r["summary"] or "")
+    basis = r["last_event_at"] if t["kind"] == "stale" else r["follow_up_at"] if t["kind"] == "follow_up" \
+        else (r["blocked_reason"] or r["summary"] or "")
     return f"{t['kind']}:{r['id']}:{zlib.crc32(str(basis).encode()):x}"
 
 
 def attention_items(con, plan_id=None) -> list[dict]:
     """Danh sách cần chú ý, mỗi mục: what (cái gì) · why (tại sao) · action (cần làm gì).
     Nguồn: (1) mục do agent/người tạo (bảng alerts, còn mở); (2) mục tự sinh từ trạng thái task —
-    blocked/failed/paused/im lặng. Mục tự sinh tự biến mất khi trạng thái task đổi; ẩn tay bằng resolve_alert."""
+    blocked/failed/paused/im lặng, đến ngày nhắc lại (follow_up). Mục tự sinh tự biến mất khi trạng thái task đổi;
+    ẩn tay bằng resolve_alert. Task có hẹn (follow_up_at / wake_at) chưa tới thì không nhắc."""
+    wake_due(con)
     q, a = ("SELECT al.*, t.title, t.key FROM alerts al LEFT JOIN tasks t ON t.id=al.task_id "
             "LEFT JOIN plans p ON p.id=al.plan_id WHERE al.resolved_at IS NULL AND al.kind<>'dismiss'"), []
     if plan_id:
@@ -1781,6 +2210,17 @@ def attention_items(con, plan_id=None) -> list[dict]:
             what = f"{tl} — đang chạy nhưng im lặng {round(silent / 3600, 1)} giờ"
             why = f"Phiên giữ task ({r['owner'] or '?'}) có thể đã dừng; task bị khoá, không phiên nào khác nhận được."
             action = "Xem phiên đó còn chạy không. Đã dừng → bấm 'Trả về hàng chờ' để agent khác nhận."
+        elif st in ("blocked", "paused") and r["wake_at"] and r["wake_at"] > ts_now:
+            continue  # đã hẹn giờ tự về hàng chờ
+        elif st == "blocked" and r["follow_up_at"] and r["follow_up_at"] > ts_now:
+            continue  # đang chờ có hẹn ngày nhắc lại
+        elif st == "blocked" and r["follow_up_at"]:
+            kind = "follow_up"
+            late = round((ts_now - r["follow_up_at"]) / 86400, 1)
+            what = f"{tl} — đến ngày nhắc lại" + (f" (trễ {late} ngày)" if late >= 1 else "")
+            why = _short(r["blocked_reason"]) or "Đang chờ bên ngoài trả lời."
+            action = ("Nhắc lại bên được chờ. Có trả lời → 'Trả về hàng chờ'; chưa có → hẹn ngày nhắc tiếp "
+                      "(task_update follow_up=+3d). Không cần nữa → 'Huỷ'.")
         elif st == "blocked":
             kind = "blocked"
             what = f"{tl} — bị chặn"
@@ -1806,7 +2246,9 @@ def attention_items(con, plan_id=None) -> list[dict]:
             continue
         out.append({"id": "auto:" + key, "kind": kind, "task": f"T{r['id']}", "plan": f"P{r['plan_id']}",
                     "title": r["title"], "what": what, "why": why, "action": action,
+                    "blocked_on": r["blocked_on"], "follow_up": fmt_ts(r["follow_up_at"]),
                     "vars": {"title": r["title"], "owner": r["owner"], "hours": round(silent / 3600, 1),
+                             "follow_up": fmt_ts(r["follow_up_at"]),
                              "reason": _short(r["blocked_reason"] if st == "blocked" else r["summary"]) or None},
                     "since": fmt_ts(r["last_event_at"] or r["updated_at"]), "by": "auto"})
     # quá hạn: mọi task lá chưa đóng (kể cả việc của Người); tự hết khi task xong/huỷ hoặc dời hạn
@@ -1834,7 +2276,7 @@ def attention_items(con, plan_id=None) -> list[dict]:
                     "since": fmt_due(due), "by": "auto",
                     "vars": {"title": r["title"], "days": late_d, "due": fmt_due(due), "status": r["status"],
                              "who": who, "from": src}})
-    order = {"custom": 0, "overdue": 1, "failed": 2, "blocked": 3, "stale": 4, "paused": 5}
+    order = {"custom": 0, "overdue": 1, "follow_up": 2, "failed": 3, "blocked": 4, "stale": 5, "paused": 6}
     return sorted(out, key=lambda x: order.get(x["kind"], 9))
 
 
@@ -1870,6 +2312,259 @@ def resolve_alert(con, alert_id, resolution=None, actor=None) -> dict:
         _event(con, x["task_id"], x["plan_id"], "alert_resolved",
                "đã xử lý: " + _short(x["what"], 80) + (f" — {resolution}" if resolution else ""), actor=actor)
     return {"ok": True}
+
+
+# ───────────────────────── replan: chẩn đoán plan đã chạy lâu ─────────────────────────
+# Chỉ đọc, xác định, không gọi LLM. Agent dùng kết quả để đề xuất; user chốt; áp dụng bằng 1 task_batch.
+
+REVIEW_ORDER = ("plan_empty", "stuck", "chain_blocked", "overdue", "overlap", "plan_dormant", "context_stale",
+                "priority_drift", "split_candidate", "parent_open")
+_WAIT_EXT = re.compile(r"chờ|đợi|khách|trả lời|xác nhận|phản hồi|duyệt|waiting|reply|confirm|approv", re.I)
+_WATCH = re.compile(r"theo dõi|xác minh|kiểm tra lại|hôm sau|ngày sau|soak|monitor|verify|observe|watch", re.I)
+_STOP = {"của", "cho", "theo", "trong", "với", "các", "những", "được", "không", "từng", "khi", "sau", "trước",
+         "bằng", "qua", "vào", "lên", "mới", "the", "and", "for", "with", "from", "into", "plan", "task", "fix",
+         "sửa", "thêm", "làm", "chạy", "bật", "đưa", "lỗi", "data", "dữ", "liệu", "khách", "người", "ngày",
+         "hành", "vận", "báo", "cáo", "spec", "tháng", "google"}
+
+
+def _specific(paths) -> list[str]:
+    """Bỏ scope quá rộng (thư mục gốc 1 cấp như app/, portal/, docs/): chồng ở đó không nói lên trùng việc."""
+    out = []
+    for x in paths:
+        segs = [s for s in x.rstrip("/*").replace("\\", "/").split("/") if s and s != ".."]
+        if len(segs) >= 2:
+            out.append(x)
+    return out
+
+
+def _leaf_ids_sql() -> str:
+    return "id NOT IN (SELECT DISTINCT parent_id FROM tasks WHERE parent_id IS NOT NULL)"
+
+
+def _descendants(con, task_id) -> list[int]:
+    out, stack = [], [task_id]
+    while stack:
+        for (k,) in con.execute("SELECT id FROM tasks WHERE parent_id=?", (stack.pop(),)):
+            out.append(k)
+            stack.append(k)
+    return out
+
+
+def _downstream(con, task_id) -> list[int]:
+    """Task chưa đóng phải chờ task_id (bắc cầu, cả liên plan): ai phụ thuộc vào nó hoặc vào tổ tiên của nó
+    (task cha chỉ xong khi con xong), kèm task con của những task đó (con kế thừa phụ thuộc của cha)."""
+    seen: set[int] = set()
+    stack = [task_id]
+    while stack:
+        cur = stack.pop()
+        srcs = [cur] + [a["id"] for a in _ancestors(con, cur)]
+        for s in srcs:
+            for (d,) in con.execute("SELECT task_id FROM deps WHERE depends_on=?", (s,)):
+                for x in [d] + _descendants(con, d):
+                    if x not in seen and x != task_id:
+                        seen.add(x)
+                        stack.append(x)
+    if not seen:
+        return []
+    q = f"SELECT id FROM tasks WHERE id IN ({','.join('?' * len(seen))}) AND status NOT IN ('done','cancelled')"
+    return sorted(r[0] for r in con.execute(q, list(seen)))
+
+
+def _tokens(s: str, repo: str | None) -> set[str]:
+    skip = set(re.findall(r"\w+", (repo or "").lower()))
+    return {w for w in re.findall(r"\w+", (s or "").lower())
+            if len(w) >= 4 and not w.isdigit() and w not in _STOP and w not in skip}
+
+
+def _age_d(ts, ts_now) -> float:
+    return round((ts_now - ts) / 86400, 1) if ts else 0.0
+
+
+def _ack_ts(p, ts_now, after) -> float | None:
+    """Mốc rà soát còn hiệu lực của plan (reviewed_at trong review_after_days), không thì None."""
+    r = p["reviewed_at"]
+    return r if r and ts_now - r <= after else None
+
+
+def _quiet_since(con, plan_id, ts) -> bool:
+    """Plan không có diễn biến mới (ngoài chính việc rà soát / replan) sau mốc ts."""
+    return not con.execute("SELECT 1 FROM events WHERE plan_id=? AND ts>? AND kind NOT IN ('reviewed','replan') "
+                           "LIMIT 1", (plan_id, ts)).fetchone()
+
+
+def plan_review(con, plan_id=None, repo=None, stale_days=None, limit=60) -> dict:
+    """Chẩn đoán để replan. Phạm vi: plan_id | repo (mọi plan active của project) | không truyền (mọi plan active).
+    Mỗi finding: kind, plan, task?, what (cái gì), why (vì sao đáng xem), suggest (đề xuất xử lý), impact (số task
+    chưa đóng phải chờ, tính cả liên plan). Sắp theo impact rồi theo loại."""
+    cfg = load_config()
+    sd = float(stale_days if stale_days is not None else cfg.get("review_stale_days", 7))
+    ts_now, lim = now(), sd * 86400
+    after = float(cfg.get("review_after_days", 7)) * 86400  # rà soát xong → ẩn dormant/overlap trong khoảng này
+    if plan_id:
+        plans = [_plan_row(con, plan_id)]
+    else:
+        q, a = "SELECT * FROM plans WHERE status='active'", []
+        if repo:
+            q += " AND repo=?"
+            a.append(repo)
+        plans = con.execute(q + " ORDER BY id", a).fetchall()
+    pids = [p["id"] for p in plans]
+    out: list[dict] = []
+
+    def add(kind, p, what, why, suggest, task=None, impact=0, **extra):
+        out.append({"kind": kind, "plan": f"P{p}", "task": f"T{task}" if task else None, "what": what, "why": why,
+                    "suggest": suggest, "impact": impact, **extra})
+
+    last_ev = {r[0]: r[1] for r in con.execute("SELECT plan_id, MAX(ts) FROM events WHERE plan_id IS NOT NULL "
+                                               "GROUP BY plan_id")}
+    open_scope: dict[int, list[str]] = {}
+    for p in plans:
+        P = p["id"]
+        leaves = con.execute(f"SELECT * FROM tasks WHERE plan_id=? AND {_leaf_ids_sql()}", (P,)).fetchall()
+        open_l = [r for r in leaves if r["status"] not in CLOSED]
+        open_scope[P] = _specific(sorted({s for r in open_l for s in json.loads(r["scope"] or "[]")}))
+        idle = _age_d(last_ev.get(P) or p["created_at"], ts_now)
+        active = p["status"] == "active"
+        if active and leaves and not open_l:
+            add("plan_empty", P, f"P{P} {p['title']}: không còn task mở ({len(leaves)} task đã đóng)",
+                f"Plan vẫn active nên còn chiếm chỗ trên dashboard và trong task_next/report; im {idle} ngày.",
+                "Đóng plan (plan_update status=closed). Còn việc chưa ghi thì thêm task trước khi đóng.")
+            continue
+        elif active and open_l and ts_now - (last_ev.get(P) or p["created_at"]) > lim and not (
+                _ack_ts(p, ts_now, after) and _quiet_since(con, P, p["reviewed_at"])):
+            started = sum(1 for r in leaves if r["started_at"])
+            add("plan_dormant", P, f"P{P} {p['title']}: im {idle} ngày, {len(open_l)}/{len(leaves)} task còn mở",
+                f"Không có sự kiện nào quá {sd:g} ngày; {started}/{len(leaves)} task từng được bắt đầu.",
+                "Hỏi user còn cần không: cần → đặt lại ưu tiên/hạn và cập nhật context; đã đổi hướng → supersede "
+                "sang plan mới hoặc huỷ phần còn lại.", idle_days=idle)
+        # bối cảnh cũ: plan khác cùng project, chồng scope, có hoạt động sau lần cuối context được sửa
+        ctx_ts = max(p["updated_at"] or 0, p["reviewed_at"] or 0) or p["created_at"]
+        if open_l and open_scope[P] and ts_now - ctx_ts > lim:
+            newer = []
+            for o in con.execute("SELECT * FROM plans WHERE repo IS ? AND id<>?", (p["repo"], P)).fetchall():
+                osc = _specific({s for (sc,) in con.execute("SELECT scope FROM tasks WHERE plan_id=?", (o["id"],))
+                                 for s in json.loads(sc or "[]")})
+                if osc and _scope_overlap(open_scope[P], osc) and (last_ev.get(o["id"]) or 0) > ctx_ts:
+                    newer.append(f"P{o['id']}")
+            if newer:
+                add("context_stale", P, f"P{P} {p['title']}: bối cảnh chưa sửa {_age_d(ctx_ts, ts_now)} ngày",
+                    f"{', '.join(newer)} cùng project đã sửa vào cùng file/thư mục sau đó; giả định của plan có thể đã cũ.",
+                    "Đọc lại source/docs + git log của các file trong scope, cập nhật context (plan_update) và sửa "
+                    "task không còn đúng.", related=newer)
+        # task lá chưa đóng
+        for r in open_l:
+            T, st = r["id"], r["status"]
+            age = _age_d(r["last_event_at"] or r["updated_at"], ts_now)
+            down = _downstream(con, T)
+            scheduled = any(r[c] and r[c] > ts_now for c in ("wake_at", "follow_up_at"))  # đã hẹn → không kẹt
+            stuck_here = not scheduled and st in ("blocked", "paused", "failed") and \
+                ts_now - (r["last_event_at"] or r["updated_at"] or ts_now) > lim
+            if stuck_here:
+                reason = r["blocked_reason"] or r["summary"] or ""
+                if st == "blocked" and _WAIT_EXT.search(f"{reason} {r['title']}"):
+                    sug = ("Đang chờ bên ngoài: nhắc lại người được chờ rồi task_update(blocked_on='external', "
+                           "follow_up='+3d'); tách phần làm được không cần câu trả lời thành task riêng để task phía "
+                           "sau không kẹt theo.")
+                elif _WATCH.search(f"{r['title']} {reason}"):
+                    sug = ("Việc theo dõi/xác minh có hẹn giờ, không phải việc bỏ dở: kiểm ngay kết quả rồi đóng, "
+                           "hoặc task_update(wake='+1d') để tự về hàng chờ đúng hẹn thay vì paused vô thời hạn.")
+                elif st == "failed":
+                    sug = "Chốt 1 hướng: thử lại, chia nhỏ phần lỗi, đổi cách làm, hoặc huỷ."
+                else:
+                    sug = "Chia task: tách phần làm được ngay khỏi phần đang kẹt; hoặc đổi hướng / huỷ nếu không còn cần."
+                add("stuck", P, f"T{T} {r['title']}: {st} {age} ngày",
+                    _short(reason) or "Không ghi lý do.", sug, task=T, impact=len(down),
+                    assignee=r["assignee"] or "agent", chain=[f"T{x}" for x in down[:12]])
+            elif st in ("blocked", "paused", "failed") and down:
+                add("chain_blocked", P, f"T{T} {r['title']}: {st}, {len(down)} task phía sau kẹt theo",
+                    _short(r["blocked_reason"] or r["summary"]) or "Không ghi lý do.",
+                    "Gỡ sớm hoặc tách phần làm được để mở khoá task phía sau.", task=T, impact=len(down),
+                    chain=[f"T{x}" for x in down[:12]])
+            due, _src = _eff_due(con, r)
+            if due is not None and due < ts_now:
+                add("overdue", P, f"T{T} {r['title']}: quá hạn {_age_d(due, ts_now)} ngày (hạn {fmt_due(due)})",
+                    f"Còn '{st}'; {len(down)} task phía sau trễ theo.",
+                    "Làm/giao ngay, hoặc dời hạn nếu hạn cũ không còn đúng, hoặc huỷ.", task=T, impact=len(down))
+            if due is not None:  # hạn đứng trước hạn của task nó phụ thuộc → lịch không thể đạt
+                for d in _deps(con, T):
+                    dr = _task_row(con, d)
+                    dd = _eff_due(con, dr)[0]
+                    if dr["status"] not in CLOSED and dd is not None and dd > due:
+                        add("priority_drift", P, f"T{T} hạn {fmt_due(due)} sớm hơn hạn T{d} ({fmt_due(dd)}) mà nó chờ",
+                            f"Lịch không thể đạt: task phải chờ T{d} xong.",
+                            "Dời hạn một trong hai, hoặc bỏ phụ thuộc nếu không còn đúng.", task=T, impact=len(down))
+            if st == "todo" and (r["priority"] or 2) == 1 and ts_now - (r["created_at"] or ts_now) > lim:
+                n3 = con.execute("SELECT COUNT(*) FROM tasks WHERE plan_id=? AND priority>=3 AND status='done' "
+                                 "AND finished_at>?", (P, r["created_at"])).fetchone()[0]
+                if n3:
+                    add("priority_drift", P, f"T{T} {r['title']}: ưu tiên 1 nhưng todo {_age_d(r['created_at'], ts_now)} ngày",
+                        f"Trong thời gian đó {n3} task ưu tiên 3 của plan đã xong: ưu tiên ghi trên task không còn phản "
+                        "ánh việc thật.", "Đặt lại ưu tiên (hạ xuống) hoặc làm ngay nếu vẫn quan trọng.", task=T,
+                        impact=len(down))
+            if st in ("blocked", "paused", "failed"):
+                n_stop = con.execute("SELECT COUNT(*) FROM events WHERE task_id=? AND kind IN ('blocked','paused','failed')",
+                                     (T,)).fetchone()[0]
+                parts = len([x for x in re.split(r"\n\s*[-*•\d]|;", r["acceptance"] or "") if x.strip()])
+                if n_stop >= 2 or parts >= 4:
+                    add("split_candidate", P, f"T{T} {r['title']}: nên chia nhỏ",
+                        (f"Đã dừng giữa chừng {n_stop} lần" if n_stop >= 2 else f"Acceptance gồm {parts} ý")
+                        + "; phần làm được đang bị giữ chung với phần kẹt.",
+                        "Tách thành task con: phần làm ngay được + phần chờ; task phía sau chỉ phụ thuộc phần cần thiết.",
+                        task=T, impact=len(down))
+        # task cha mọi con đã đóng mà cha chưa đóng (rollup bị lỡ)
+        for r in con.execute("SELECT * FROM tasks WHERE plan_id=? AND status NOT IN ('done','cancelled') AND id IN "
+                             "(SELECT DISTINCT parent_id FROM tasks WHERE parent_id IS NOT NULL)", (P,)).fetchall():
+            if all(k["status"] in CLOSED for k in _children(con, r["id"])):
+                add("parent_open", P, f"T{r['id']} {r['title']}: mọi task con đã đóng nhưng task cha còn '{r['status']}'",
+                    "Tổng hợp từ task con bị lỡ.", "Đóng task cha (done) hoặc thêm task con còn thiếu.", task=r["id"])
+    # plan trùng / bị thay thế: cùng project, cả hai còn task mở, chồng scope hoặc tên có ≥2 từ khoá chung
+    act = [p for p in plans if p["status"] == "active" and con.execute(
+        "SELECT 1 FROM tasks WHERE plan_id=? AND status NOT IN ('done','cancelled') LIMIT 1", (p["id"],)).fetchone()]
+    others = con.execute("SELECT * FROM plans").fetchall()
+    seen_pairs = set()
+    for p in act:
+        for o in others:
+            if o["status"] == "on_hold":
+                continue  # plan hoãn: đã tách có chủ đích, không coi là trùng / thay thế
+            if o["id"] == p["id"] or o["repo"] != p["repo"] or (min(p["id"], o["id"]), max(p["id"], o["id"])) in seen_pairs:
+                continue
+            o_open = bool(o["status"] == "active" and con.execute(
+                "SELECT 1 FROM tasks WHERE plan_id=? AND status NOT IN ('done','cancelled') LIMIT 1", (o["id"],)).fetchone())
+            if not o_open and o["created_at"] <= p["created_at"]:
+                continue  # plan cũ hơn đã xong: không phải "thay thế"
+            if o_open and o["id"] in open_scope:
+                osc = open_scope[o["id"]]
+            else:  # plan đã xong: so cả scope task đã làm
+                osc = _specific({s for (sc,) in con.execute("SELECT scope FROM tasks WHERE plan_id=? AND status<>'cancelled'"
+                                                            + ("" if not o_open else " AND status<>'done'"), (o["id"],))
+                                 for s in json.loads(sc or "[]")})
+            common = _tokens(p["title"], p["repo"]) & _tokens(o["title"], o["repo"])
+            sc_hit = bool(open_scope.get(p["id"]) and osc and _scope_overlap(open_scope[p["id"]], osc))
+            if not sc_hit and len(common) < 2:
+                continue
+            seen_pairs.add((min(p["id"], o["id"]), max(p["id"], o["id"])))
+            ack = max(_ack_ts(p, ts_now, after) or 0, _ack_ts(o, ts_now, after) or 0)
+            if ack and _quiet_since(con, p["id"], ack) and _quiet_since(con, o["id"], ack):
+                continue  # user đã rà soát cặp này, chưa có diễn biến mới
+            old, new = (p, o) if p["created_at"] <= o["created_at"] else (o, p)
+            why = ("Cùng sửa file/thư mục" + (f"; tên chung: {', '.join(sorted(common))}" if common else "")) if sc_hit \
+                else f"Tên có từ khoá chung: {', '.join(sorted(common))}"
+            if not o_open:
+                why += f". P{o['id']} mới hơn và đã xong"
+            add("overlap", old["id"], f"P{old['id']} {old['title']} ↔ P{new['id']} {new['title']}",
+                why + ". Có thể trùng việc hoặc plan mới đã thay hướng của plan cũ.",
+                f"Hỏi user: P{new['id']} thay P{old['id']}? → chuyển task còn cần sang P{new['id']}, huỷ phần còn lại, "
+                f"đóng P{old['id']}. Hai việc khác nhau → nối phụ thuộc giữa task liên quan.",
+                related=[f"P{new['id']}"])
+    out.sort(key=lambda x: (-x["impact"], REVIEW_ORDER.index(x["kind"]) if x["kind"] in REVIEW_ORDER else 99))
+    summary: dict[str, int] = {}
+    for x in out:
+        summary[x["kind"]] = summary.get(x["kind"], 0) + 1
+    return {"scope": f"P{pid(plan_id)}" if plan_id else (repo or "ALL"), "plans": len(pids),
+            "stale_days": sd, "summary": summary, "total": len(out), "findings": out[:limit],
+            "truncated": max(0, len(out) - limit),
+            "next": "Trình bày đề xuất cho user, CHỜ user chốt từng mục; áp dụng bằng 1 lần task_batch "
+                    "(+ plan_update cho đóng plan / sửa context). Không tự áp dụng."}
 
 
 # ───────────────────────── phiên (dùng bởi hook) ─────────────────────────

@@ -139,6 +139,8 @@ aside h2,.panel h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;
 .pinfo{align-self:center;display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);background:#fff;border-radius:6px;padding:2px 7px;font-size:14px;line-height:1.2;color:var(--mut);cursor:pointer;white-space:nowrap}
 .pinfo:hover,.pinfo.on{color:var(--blue);border-color:#b9cdf6;background:#eef4ff}
 .panel .pempty{color:var(--mut);font-style:italic;margin:0 0 12px}
+.panel ul.rvh{list-style:none;padding:0;margin:0 0 12px}.panel ul.rvh>li{border-left:3px solid var(--blue);padding:4px 8px;margin:0 0 8px;font-size:12.5px}
+.panel table.rvt{border-collapse:collapse;font-size:12px;margin-top:4px}.panel table.rvt td{border-top:1px solid var(--line);padding:3px 6px;vertical-align:top}
 .pkv.soft{grid-template-columns:138px 1fr;gap:3px 12px;color:var(--ink);margin:6px 0 12px}.pkv.soft b{font-weight:400;color:var(--mut)}
 .panel .dueRow{gap:6px 12px;margin:3px 0}.panel .dueRow b{width:138px;font-weight:400;color:var(--mut)}
 .pmore{margin:2px 0 8px}.pmore summary{cursor:pointer;color:var(--mut);font-size:12px;user-select:none;list-style:none}
@@ -364,6 +366,16 @@ Object.assign(EN,{'Hệ thống':'System','Cài đặt & hệ thống':'Settings
  'Nhờ agent':'Ask the agent','đã cài':'installed','chưa cài':'not installed','lỗi':'error','Task đang mở':'Open tasks','Sửa mô tả':'Description edited',
  'chưa có hook':'no hooks','Phiên gần nhất':'Recent sessions','Các plan':'Plans','Mô tả':'Description','Đường dẫn':'Paths','Chi tiết project':'Project details',
  'Mô tả, đường dẫn, tình trạng hook/MCP':'Description, paths, hook/MCP status','kiểm cấu hình bằng agent-tasks (project_info, project_install) và sửa chỗ chưa áp dụng':'check its agent-tasks setup (project_info, project_install) and fix what is not applied'});
+Object.assign(EN,{'Rà soát (replan)':'Review (replan)','Rà soát plan':'Review plan','Đang rà soát…':'Reviewing…',
+ 'Chỉ đọc — không sửa gì. Muốn áp dụng: nói với agent "replan':'Read-only — changes nothing. To apply: tell the agent "replan',
+ 'Không thấy vấn đề nào cần replan':'Nothing that needs a replan','phát hiện':'findings','Đề xuất':'Suggestion','task kẹt theo':'tasks stuck behind it',
+ 'Rà soát lần cuối':'Last reviewed','chưa rà soát':'never reviewed','Lịch sử replan':'Replan history','Đã được thay bởi':'Superseded by',
+ 'task mới':'new task','Đang chờ':'Waiting on','Nhắc lại':'Follow up','Hẹn giờ quay lại':'Wakes up at','Bên ngoài (khách / đối tác)':'Outside (client / partner)',
+ 'Người trong nhóm':'Someone on the team','Kỹ thuật':'Technical','tự về hàng chờ lúc':'back to the queue at',
+ 'Trùng / bị thay':'Overlap','Hết task':'All done','Kẹt lâu':'Stuck','Kẹt dây chuyền':'Chain blocked','Ngủ':'Dormant',
+ 'Bối cảnh cũ':'Stale context','Lệch ưu tiên':'Priority drift','Nên chia':'Split','Task cha mở':'Parent open',
+ 'đánh thức':'woke','chia':'split','gộp':'merged','chuyển plan':'moved','thay bởi plan':'superseded','đã rà soát':'reviewed',
+ 'Nội dung phát hiện do máy chủ viết bằng tiếng Việt':'Findings text comes from the server in Vietnamese','Hoãn':'On hold','hoãn':'on hold'});
 let lang=localStorage.getItem('atLang')||((navigator.language||'').toLowerCase().startsWith('vi')?'vi':'en');
 const L=s=>lang==='en'?(EN[s]??s):s;
 function applyLang(){document.documentElement.lang=lang;
@@ -442,7 +454,7 @@ function mnode(t,dim,lvl,x,y,showPlan){const cls=(t.status==='todo'||t.status===
  const k=cls.slice(2),sub=stp(k)+(t.status==='in_progress'?`${esc(t.owner||'')} · ${t.progress}%`:t.status==='blocked'?esc(t.blocked_reason||''):k==='waiting'?t.waiting_on.join(', '):'');
  const P=showPlan||t.ext?PLANS.find(p=>p.id===t.plan_id):null,ptip=P?P.id+' '+P.title+(P.repo?' · '+P.repo:''):t.plan_id;
  return `<div class="mnode ${cls}${t.assignee==='human'?' human':''}${t.ext?' ext':''}${dim?' nomatch':''}" data-id="${t.id}" onclick="mapClick(event,'${t.id}')"${x!=null?` style="left:${x}px;top:${y}px"`:''}${t.ext?` title="${esc(L('Task thuộc plan khác'))}: ${esc(ptip)}"`:''}>
- <div class=id>${showPlan||t.ext?`<span class="tag xpl" title="${esc(ptip)}">${t.plan_id}</span>`:''}${t.id}${lvl?`<span class=wv>· ${L('Đợt')} ${lvl}</span>`:''}${who(t)}${t.due?dueTag(t):''}${t.parent_id?`<span class=tag>⊂ ${t.parent_id}</span>`:''}</div><div class=t title="${esc(t.title)}">${hl(t.title)}</div>${t.status==='in_progress'?`<div class="m prog"><span class=mt>${sub}</span><div class=bar><i style="width:${t.progress}%"></i></div></div>`:`<div class=m>${sub}</div>`}</div>`}
+ <div class=id>${showPlan||t.ext?`<span class="tag xpl" title="${esc(ptip)}">${t.plan_id}</span>`:''}${t.id}${lvl?`<span class=wv>· ${L('Đợt')} ${lvl}</span>`:''}${who(t)}${t.due?dueTag(t):''}${schedTags(t)}${t.parent_id?`<span class=tag>⊂ ${t.parent_id}</span>`:''}</div><div class=t title="${esc(t.title)}">${hl(t.title)}</div>${t.status==='in_progress'?`<div class="m prog"><span class=mt>${sub}</span><div class=bar><i style="width:${t.progress}%"></i></div></div>`:`<div class=m>${sub}</div>`}</div>`}
 const MW=210,MH=76,MGX=64,MGY=12,DH=8;
 /* Xếp 1 chuỗi (kiểu Sugiyama): cột = độ sâu phụ thuộc thật (kể cả task đã xong → mũi tên luôn đi trái → phải);
    task không phụ thuộc ai đặt sát ngay trước task cần nó; cạnh vắt qua nhiều cột đi qua điểm ẩn ở khe từng cột
@@ -628,9 +640,17 @@ function mapHL(id){const box=$('#mapBox');box.querySelectorAll('.mnode.sel').for
  box.querySelectorAll('svg.edges path[data-a]').forEach(p=>{const on=set.has(p.dataset.a)&&set.has(p.dataset.b);p.classList.toggle('on',on);p.setAttribute('marker-end',on?'url(#ahb)':'url(#ah)')})}
 /* khoá trạng thái hiển thị — dùng chung cho thẻ, panel chi tiết */
 const stKey=t=>t.status==='todo'?((t.waiting_on||[]).length?'waiting':t.ready?'ready':'todo'):t.status;
+/* hẹn giờ: ⏰ = tự về hàng chờ lúc (wake) · ↻ = ngày nhắc lại bên được chờ (follow_up; vàng khi đã tới) */
+function schedTags(t){let h='';
+ if(t.wake&&['paused','blocked'].includes(t.status))h+=`<span class="tag blue" title="${esc(L('tự về hàng chờ lúc'))} ${esc(t.wake)}">⏰ ${esc(t.wake.slice(5))}</span>`;
+ if(t.follow_up&&t.status==='blocked')h+=`<span class="tag${t.follow_up<=nowStr()?' warn':''}" title="${esc(L('Nhắc lại'))} ${esc(t.follow_up)}">↻ ${esc(t.follow_up.slice(5,10))}</span>`;
+ return h}
+function nowStr(){const d=new Date(Date.now()+7*3600e3);return d.toISOString().slice(0,16).replace('T',' ')} // giờ VN, cùng dạng fmt_ts
 function card(t){const k=stKey(t),cls='s-'+k+(t.assignee==='human'?' human':'');
  const tags=[who(t)];if(t.due)tags.push(dueTag(t));if((t.docs||[]).length)tags.push(`<span class=tag title="${esc(L('Tài liệu liên quan'))}: ${esc(t.docs.join(', '))}">📄 ${t.docs.length}</span>`);if(t.parent_id)tags.push(`<span class=tag>⊂ ${t.parent_id}</span>`);if(t.priority==1)tags.push(`<span class="tag warn">${L('ưu tiên')}</span>`);
- if(t.stale)tags.push(`<span class="tag err">${L('im lặng')}</span>`);if(t.status==='cancelled')tags.push(`<span class=tag>${L('huỷ')}</span>`);
+ if(t.stale)tags.push(`<span class="tag err">${L('im lặng')}</span>`);
+ tags.push(schedTags(t));
+ if(t.status==='cancelled')tags.push(`<span class=tag>${L('huỷ')}</span>`);
  if(t.status==='todo'&&!t.ready&&!(t.waiting_on||[]).length&&t.assignee!=='human')tags.push(`<span class="tag warn">${L('đụng scope')}</span>`);
  const sub=t.status==='in_progress'?`${esc(t.owner||'')} · ${t.updated||''}`:t.waiting_on&&t.waiting_on.length?t.waiting_on.join(', '):t.blocked_reason?esc(t.blocked_reason).slice(0,90):(t.updated||'');
  TK[t.id]=t;
@@ -641,7 +661,7 @@ function taskLi(x){const i=x.indexOf(' '),id=i>0?x.slice(0,i):x,t=i>0?x.slice(i+
 async function load(){const r=await fetch('/api/state?done='+($('#showDone').checked||tq?1:0)+(plan?'&plan='+plan:proj?'&project='+encodeURIComponent(proj):''));const d=await r.json();
  PLANS=d.plans;renderSide();
  const cp=d.plans.find(p=>p.id===plan),pp=proj&&!plan?d.plans.filter(p=>p.status==='active'&&(p.repo||'-')===proj):null;
- $('#phead').innerHTML=pp?`<b class=pt data-pj="${esc(proj)}" onclick="openPj(this.dataset.pj)" title="${esc(L('Chi tiết project'))} (i)">${esc(proj)}</b><span class=muted>${pp.length} plan · ${pp.reduce((a,p)=>a+(p.counts.done||0),0)}/${pp.reduce((a,p)=>a+p.total,0)} ${L('xong')}</span><button class="pinfo${openProj===proj?' on':''}" data-pj="${esc(proj)}" onclick="openPj(this.dataset.pj)" title="${esc(L('Chi tiết project'))}: ${esc(L('Mô tả, đường dẫn, tình trạng hook/MCP'))} (i)" aria-label="${esc(L('Chi tiết project'))}">ⓘ</button>`:cp?`<b class=pt onclick="openP('${cp.id}')" title="${esc(L('Chi tiết plan'))} (i)">${cp.id} ${esc(cp.title)}</b><span class=muted>${cp.repo?`<span class=pjl data-pj="${esc(cp.repo)}" onclick="openPj(this.dataset.pj)" title="${esc(L('Chi tiết project'))}">${esc(cp.repo)}</span>`:''} · ${cp.counts.done||0}/${cp.total} ${L('xong')}${cp.status!=='active'?' · '+L('đã đóng'):''}</span><button class="pinfo${openPlan===cp.id?' on':''}" onclick="openP('${cp.id}')" title="${esc(L('Chi tiết plan'))}: ${esc(L('Mục tiêu, bối cảnh, tài liệu liên quan'))} (i)" aria-label="${esc(L('Chi tiết plan'))}">ⓘ</button>`:`<b>${L('Tất cả task đang mở')}</b>`;
+ $('#phead').innerHTML=pp?`<b class=pt data-pj="${esc(proj)}" onclick="openPj(this.dataset.pj)" title="${esc(L('Chi tiết project'))} (i)">${esc(proj)}</b><span class=muted>${pp.length} plan · ${pp.reduce((a,p)=>a+(p.counts.done||0),0)}/${pp.reduce((a,p)=>a+p.total,0)} ${L('xong')}</span><button class="pinfo${openProj===proj?' on':''}" data-pj="${esc(proj)}" onclick="openPj(this.dataset.pj)" title="${esc(L('Chi tiết project'))}: ${esc(L('Mô tả, đường dẫn, tình trạng hook/MCP'))} (i)" aria-label="${esc(L('Chi tiết project'))}">ⓘ</button>`:cp?`<b class=pt onclick="openP('${cp.id}')" title="${esc(L('Chi tiết plan'))} (i)">${cp.id} ${esc(cp.title)}</b><span class=muted>${cp.repo?`<span class=pjl data-pj="${esc(cp.repo)}" onclick="openPj(this.dataset.pj)" title="${esc(L('Chi tiết project'))}">${esc(cp.repo)}</span>`:''} · ${cp.counts.done||0}/${cp.total} ${L('xong')}${cp.status!=='active'?' · '+L(cp.status==='on_hold'?'hoãn':'đã đóng'):''}</span><button class="pinfo${openPlan===cp.id?' on':''}" onclick="openP('${cp.id}')" title="${esc(L('Chi tiết plan'))}: ${esc(L('Mục tiêu, bối cảnh, tài liệu liên quan'))} (i)" aria-label="${esc(L('Chi tiết plan'))}">ⓘ</button>`:`<b>${L('Tất cả task đang mở')}</b>`;
  const R=d.report,c=R.counts;$('#kpis').innerHTML=`<span><b>${R.total}</b> ${L('task')}</span><span><b>${c.in_progress||0}</b> ${L('chạy')}</span><span><b>${(c.blocked||0)+(c.failed||0)}</b> ${L('chặn/lỗi')}</span><span><b>${R.pct_done}%</b> ${L('xong')}</span>`;
  const show=$('#showDone').checked||!!tq,wf=$('#who').value,leaves=d.tasks.filter(t=>!t.ext&&!t.has_children&&(show||!['done','cancelled'].includes(t.status))&&(!wf||(t.assignee||'agent')===wf)&&tqMatch(t));
  if(d.now)NOW=d.now;
@@ -660,8 +680,8 @@ const nAtt=p=>(p.counts.blocked||0)+(p.counts.failed||0),nRun=p=>p.counts.in_pro
  pDone=p=>p.total>0&&(p.counts.done||0)+(p.counts.cancelled||0)>=p.total;
 function pBadge(p){const a=nAtt(p),r=nRun(p);return (p.overdue?`<span class="tag err" title="${p.overdue} ${esc(L('quá hạn'))}">⏰ ${p.overdue}</span>`:p.due_soon?`<span class="tag warn" title="${p.due_soon} ${esc(L('sắp đến hạn'))}">⏰ ${p.due_soon}</span>`:'')+(a?`<span class="tag err" title="${a} ${esc(L('chặn/lỗi'))}">! ${a}</span>`:'')+(r?`<span class="tag run" title="${r} ${esc(L('chạy'))}">▶ ${r}</span>`:'')+
  (p.total&&!a&&!r&&p.pct_done===100?`<span class="tag ok" title="${esc(L('xong'))}">✓</span>`:'')}
-function plRow(p){return `<div class="pl ${p.id===plan?'on':''} ${p.status!=='active'?'closed':''}" onclick="setPlan('${p.id}')" title="${esc(p.id+' '+p.title)} · ${p.counts.done||0}/${p.total} ${esc(L('xong'))}">
- <span class=pid>${p.id}</span><span class=nm>${esc(p.title)}</span><span>${pBadge(p)}</span><div class=bar><i style="width:${p.pct_done}%;background:var(--green)"></i></div></div>`}
+function plRow(p){return `<div class="pl ${p.id===plan?'on':''} ${p.status!=='active'?'closed':''}" onclick="setPlan('${p.id}')" title="${esc(p.id+' '+p.title)} · ${p.counts.done||0}/${p.total} ${esc(L('xong'))}${p.status==='on_hold'?' · '+esc(L('Hoãn')):''}">
+ <span class=pid>${p.id}</span><span class=nm>${p.status==='on_hold'?'⏸ ':''}${esc(p.title)}</span><span>${pBadge(p)}</span><div class=bar><i style="width:${p.pct_done}%;background:var(--green)"></i></div></div>`}
 function renderSide(){const match=p=>!sq||(p.id+' '+p.title+' '+(p.repo||'')).toLowerCase().includes(sq);
  const act=PLANS.filter(p=>p.status==='active'),closed=PLANS.filter(p=>p.status!=='active'&&match(p));
  const open=act.reduce((a,p)=>a+p.total-(p.counts.done||0)-(p.counts.cancelled||0),0);
@@ -694,20 +714,44 @@ async function renderP(id){const r=await fetch('/api/plan/'+id);if(!r.ok){closeP
  /* chính: luôn hiện · phụ: thu gọn, bấm mới mở (nhớ lựa chọn) */
  const main=[['Project',p.repo?esc(p.repo)+(p.repos.length>1?` <span class=muted>(+ ${esc(p.repos.filter(x=>x!==p.repo).join(', '))})</span>`:''):'—'],
   ...(plan2?[['Dự kiến',plan2]]:[]),['Diễn biến cuối',esc(p.last_event||'—')]];
- const more=[['Thư mục',p.repo_path?docLink(p.repo_path):'—'],['Trạng thái',p.status==='active'?L('Đang mở'):L('Đã đóng')],
+ const more=[['Thư mục',p.repo_path?docLink(p.repo_path):'—'],['Trạng thái',L(PLST(p.status))],
   ['Tạo lúc',esc(p.created||'—')+(p.created_by?` · ${esc(p.created_by)}`:'')],['Cập nhật',esc(p.updated||'—')],
   ['Thực tế: bắt đầu',esc(p.actual_start||L('chưa bắt đầu'))],['Task lá',`${p.total} · ${c.done||0} ${L('xong')} (${p.pct_done}%)`],
   ['Việc của Người',String(p.human_tasks)],['Người làm',p.owners.length?esc(p.owners.join(', ')):'—'],['Đợt song song còn lại:',String(p.waves.length)]];
- P.innerHTML=`<button class=x onclick="closeP()">×</button><h2>${p.id}<span class="stp s-${p.status==='active'?'in_progress':'cancelled'}">${L(p.status==='active'?'Đang mở':'Đã đóng')}</span>${p.pct_done}%</h2><h3 style="margin:4px 0">${esc(p.title)}</h3>
+ P.innerHTML=`<button class=x onclick="closeP()">×</button><h2>${p.id}<span class="stp s-${p.status==='active'?'in_progress':p.status==='on_hold'?'paused':'cancelled'}">${L(PLST(p.status))}</span>${p.pct_done}%</h2><h3 style="margin:4px 0">${esc(p.title)}</h3>
  <p class=pmeta style="margin-bottom:14px">${Object.entries(c).map(([k,n])=>`<span class="stp s-${k}">${esc(stName(k))} ${n}</span>`).join('')}${p.overdue?`<span class="tag err">${p.overdue} ${L('quá hạn')}</span>`:''}${p.due_soon?`<span class="tag warn">${p.due_soon} ${L('sắp đến hạn')}</span>`:''}</p>
  ${(()=>{const d=PD!=null?PD:(p.due||''),dD=d.slice(0,10),dT=d.length>10?d.slice(11,16):'',ch=PD!=null?'chg':'';
   return `<div class=dueRow style="margin-bottom:10px"><b>${L('Deadline')}${PD==null?dueTag(p):''}</b><input type=date id=pdD class="${ch}" value="${dD}" onchange="pdChg()"><input type=time id=pdT class="${ch}" value="${dT}" onchange="pdChg()">${d?`<button class=ico title="${L('Xoá hạn')}" onclick="pdSet('')">✕</button>`:''}${PD!=null?`<button class=pdOk onclick="pdSave()">${L('Lưu')}</button><button onclick="pdSet(null)">${L('Bỏ')}</button>`:''}<span id=pdMsg class="drMsg err"></span></div>`+
   (p.late_tasks?`<p class=pwarn>⚠ ${p.late_tasks} ${L('task có hạn sau deadline plan')}</p>`:'')})()}
+ ${p.superseded_by?`<p class=pwarn>${L('Đã được thay bởi')} <a onclick="openP('${p.superseded_by}')" style="cursor:pointer">${p.superseded_by}</a></p>`:''}
  ${sec('Mục tiêu',p.goal)}${sec('Bối cảnh',p.context)}
  <h2>${L('Tài liệu liên quan')}</h2>${p.source||p.docs.length?`<ul class=docs>${p.source?`<li><span class=muted>${L('Nguồn plan')}:</span> ${docLink(p.source,p.repo_path)}</li>`:''}${p.docs.map(x=>docItem(x,p.repo_path)).join('')}</ul>`:`<p class=muted>${L('Chưa có tài liệu liên quan')}</p>`}
+ <h2>${L('Rà soát (replan)')}</h2><p class=muted style="margin:0 0 6px">${L('Rà soát lần cuối')}: ${esc(p.reviewed||L('chưa rà soát'))}</p>
+ <div id=rvBox>${RV&&RV.id===p.id?rvHtml(RV.r,p.id):`<button onclick="runReview('${p.id}')">🔎 ${L('Rà soát plan')}</button>`}</div>
+ ${(p.replans||[]).length?`<h2>${L('Lịch sử replan')}</h2><ul class=rvh>${p.replans.map(rpHtml).join('')}</ul>`:''}
  <h2>${L('Thông tin')}</h2>${kvH(main)}<details class=pmore ${localStorage.getItem('atPlanMore')?'open':''} ontoggle="localStorage.setItem('atPlanMore',this.open?'1':'')"><summary>${L('Thêm thông tin')}</summary>${kvH(more)}</details>
  <div class=pfoot><button class=btn-copy onclick="copyPlan(event,this)">${L('Copy cho agent')}</button></div>`;
  P._plan=p}
+/* Replan: chẩn đoán chỉ đọc (GET /api/plan/<id>/review) + lịch sử replan (plan.replans) */
+let RV=null;
+const PLST=s=>s==='active'?'Đang mở':s==='on_hold'?'Hoãn':'Đã đóng';
+const RVK={plan_empty:['Hết task','ok'],stuck:['Kẹt lâu','err'],chain_blocked:['Kẹt dây chuyền','warn'],overdue:['Quá hạn','err'],
+ overlap:['Trùng / bị thay','blue'],plan_dormant:['Ngủ','warn'],context_stale:['Bối cảnh cũ','warn'],priority_drift:['Lệch ưu tiên','warn'],
+ split_candidate:['Nên chia','blue'],parent_open:['Task cha mở','']};
+async function runReview(id){const b=$('#rvBox');if(b)b.innerHTML=`<p class=muted>${L('Đang rà soát…')}</p>`;
+ const r=await fetch('/api/plan/'+id+'/review');if(!r.ok){if(b)b.innerHTML='';return}RV={id,r:await r.json()};if(openPlan===id&&$('#rvBox'))$('#rvBox').innerHTML=rvHtml(RV.r,id)}
+function rvHtml(r,id){const f=r.findings||[];
+ const head=`<p class=muted style="margin:0 0 6px">${f.length} ${L('phát hiện')} · ${L('Chỉ đọc — không sửa gì. Muốn áp dụng: nói với agent "replan')} ${id}".${lang==='en'?' '+L('Nội dung phát hiện do máy chủ viết bằng tiếng Việt')+'.':''}
+  <button class=ico onclick="runReview('${id}')" title="${esc(L('Rà soát plan'))}">↻</button></p>`;
+ if(!f.length)return head+`<p class=pempty>${L('Không thấy vấn đề nào cần replan')}</p>`;
+ return head+`<ul class=al>${f.map(x=>{const [n,c]=RVK[x.kind]||[x.kind,''];
+  return `<li class="k-${x.kind}"><div class=h><span class="tag ${c}">${L(n)}</span>${x.task?`<a onclick="openT('${x.task}')">${x.task}</a>`:''}${x.impact?`<span class=muted>${x.impact} ${L('task kẹt theo')}</span>`:''}</div>
+  <div class=r><b>${L('Cái gì?')}</b><span>${esc(x.what)}</span></div><div class=r><b>${L('Tại sao?')}</b><span>${esc(x.why)}</span></div><div class=r><b>${L('Đề xuất')}</b><span>${esc(x.suggest)}</span></div></li>`}).join('')}</ul>`}
+function rpHtml(e){const ch=e.changes||[],fv=v=>v==null?'—':Array.isArray(v)?(v.join(', ')||'—'):String(v);
+ const rows=ch.map(c=>`<tr><td><a onclick="openT('${c.task}')">${c.task}</a>${c.new?` <span class=tag>${L('task mới')}</span>`:''}</td><td>${esc(c.title)}</td><td>${c.new?'':Object.entries(c.diff).map(([k,[a,b]])=>`<div><b>${esc(k)}</b>: ${esc(fv(a))} → ${esc(fv(b))}</div>`).join('')}</td></tr>`).join('');
+ return `<li><span class="tag ${KCLS[e.kind]||''}">${L(KIND[e.kind]||e.kind)}</span> <span class=muted>${esc(e.ts||'')}${e.actor?' · '+esc(e.actor):''}</span>
+  <div>${esc(e.rationale||e.message||'')}</div>${e.by?`<div>${L('Đã được thay bởi')} <a onclick="openP('${e.by}')">${e.by}</a></div>`:''}
+  ${rows?`<details><summary>${ch.length} task</summary><table class=rvt>${rows}</table></details>`:''}</li>`}
 /* Deadline plan: nháp trong PD (null = không sửa), chỉ gửi khi bấm Lưu; trong lúc sửa poll không vẽ lại drawer */
 let PD=null;
 function pdSet(v){const p=$('#panel')._plan;if(!p)return;PD=v===null||v===(p.due||'')?null:v;renderP(p.id)}
@@ -751,7 +795,11 @@ function paintT(t){const P=$('#panel');P.classList.add('open');
  <div class=dueRow><b>${L('Dự kiến bắt đầu')}</b><input type=date id=stD class="${C('start')}" value="${st}" onchange="drSet('start',this.value,1)">${st?`<button class=ico title="${L('Xoá')}" onclick="drSet('start','',1)">✕</button>`:''}</div>
  <div class=dueRow><b>${L('Hạn')}${dueTag(t)}</b><input type=date id=dueD class="${C('due')}" value="${dD}" onchange="drDue()"><input type=time id=dueT class="${C('due')}" value="${dT}" onchange="drDue()">${due?`<button class=ico title="${L('Xoá hạn')}" onclick="drSet('due','',1)">✕</button>`:''}${t.due&&t.due_from&&!due?`<span class=muted>${L('theo')} ${t.due_from}</span>`:''}</div>
 ${(()=>{const ln=a=>a.length?a.map(x=>`<a onclick="openT('${x}')">${x}</a>`).join(', '):'—';
-  return kvH([['Phụ thuộc:',ln(t.depends_on)],['Mở khoá:',ln(t.dependents)],['Phạm vi file:',esc(t.scope.join(', '))||'—'],
+  const BO={external:'Bên ngoài (khách / đối tác)',human:'Người trong nhóm',tech:'Kỹ thuật'};
+  return kvH([...(t.blocked_on&&t.status==='blocked'?[['Đang chờ',esc(L(BO[t.blocked_on]||t.blocked_on))]]:[]),
+   ...(t.follow_up&&t.status==='blocked'?[['Nhắc lại',esc(t.follow_up)]]:[]),
+   ...(t.wake&&['paused','blocked'].includes(t.status)?[['Hẹn giờ quay lại',esc(t.wake)]]:[]),
+   ['Phụ thuộc:',ln(t.depends_on)],['Mở khoá:',ln(t.dependents)],['Phạm vi file:',esc(t.scope.join(', '))||'—'],
    ...(t.started?[['Thực tế: bắt đầu',t.started+(t.finished?` · ${L('kết thúc')} ${t.finished}`:'')]]:[])])})()}
  ${t.description?`<h2>${L('Mô tả')}</h2><pre>${esc(t.description)}</pre>`:''}${t.acceptance?`<h2>${L('Tiêu chí xong')}</h2><pre>${esc(t.acceptance)}</pre>`:''}
  <h2>${L('Tài liệu liên quan')}</h2>${t.docs.length||t.plan_source?`<ul class=docs>${t.docs.map(x=>`<li>${docLink(x,t.repo_path)}</li>`).join('')}${t.plan_source?`<li><span class=muted>${L('Nguồn plan')}:</span> ${docLink(t.plan_source,t.repo_path)}</li>`:''}</ul>`:`<p class=muted>${L('Chưa có tài liệu liên quan')}</p>`}
@@ -856,20 +904,22 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#panel').classLi
  else if(e.key==='i'&&(plan||proj)&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){if(plan)openP(plan);else openPj(proj)}});
 async function post(u,b){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});const j=await r.json();if(!r.ok)console.log(j.error);load()}
 /* Cần chú ý: Cái gì? / Tại sao? / Cần làm gì? */
-const AK={custom:['Chốt','blue'],overdue:['Quá hạn','err'],failed:['Lỗi','err'],blocked:['Bị chặn','warn'],stale:['Im lặng','err'],paused:['Tạm dừng','warn']};
+const AK={custom:['Chốt','blue'],overdue:['Quá hạn','err'],follow_up:['Nhắc lại','blue'],failed:['Lỗi','err'],blocked:['Bị chặn','warn'],stale:['Im lặng','err'],paused:['Tạm dừng','warn']};
 // Mục tự sinh: dựng lại chữ theo ngôn ngữ đang chọn (server gửi kèm vars); mục do agent viết giữ nguyên
 const AUTO_T={vi:{
  stale:v=>[`${v.title} — đang chạy nhưng im lặng ${v.hours} giờ`,`Phiên giữ task (${v.owner||'?'}) có thể đã dừng; task bị khoá, không phiên nào khác nhận được.`,"Xem phiên đó còn chạy không. Đã dừng → bấm 'Trả về hàng chờ' để agent khác nhận."],
  blocked:v=>[`${v.title} — bị chặn`,v.reason||'Agent không ghi lý do.',"Gỡ điều kiện chặn (trả lời / cấp quyền / chốt), rồi bấm 'Trả về hàng chờ'. Không cần nữa → 'Huỷ'."],
  failed:v=>[`${v.title} — làm lỗi`,v.reason||'Agent không ghi lý do.',"Chốt 1 hướng: thử lại ('Trả về hàng chờ') · sửa plan/task · 'Huỷ'."],
  overdue:v=>[`${v.title} — quá hạn ${v.days} ngày (hạn ${v.due})`,`Hạn đã qua mà task còn '${v.status}' (${v.who}); việc phụ thuộc phía sau trễ theo.`,"Làm/giao ngay, hoặc dời hạn nếu hạn cũ không còn đúng. Không cần nữa → 'Huỷ'."],
- paused:v=>[`${v.title} — tạm dừng giữa chừng`,v.reason||'Phiên trước dừng khi chưa xong.',"Không cần làm gì nếu muốn agent nhận lại (task_next sẽ giao). Không làm nữa → 'Huỷ'."]},
+ paused:v=>[`${v.title} — tạm dừng giữa chừng`,v.reason||'Phiên trước dừng khi chưa xong.',"Không cần làm gì nếu muốn agent nhận lại (task_next sẽ giao). Không làm nữa → 'Huỷ'."],
+ follow_up:v=>[`${v.title} — đến ngày nhắc lại (${v.follow_up||'?'})`,v.reason||'Đang chờ bên ngoài trả lời.',"Nhắc lại bên được chờ. Có trả lời → 'Trả về hàng chờ'; chưa có → hẹn ngày nhắc tiếp (task_update follow_up=+3d). Không cần nữa → 'Huỷ'."]},
  en:{
  stale:v=>[`${v.title} — running but silent for ${v.hours} h`,`The session holding it (${v.owner||'?'}) may have stopped; the task is locked so no other session can take it.`,"Check whether that session is still running. If not → 'Back to queue' so another agent picks it up."],
  blocked:v=>[`${v.title} — blocked`,v.reason||'The agent gave no reason.',"Clear what blocks it (answer / grant access / decide), then 'Back to queue'. Not needed any more → 'Cancel'."],
  failed:v=>[`${v.title} — failed`,v.reason||'The agent gave no reason.',"Pick one: retry ('Back to queue') · change the plan/task · 'Cancel'."],
  overdue:v=>[`${v.title} — ${v.days} days overdue (due ${v.due})`,`The due date has passed and the task is still '${v.status}' (${v.who==='Người'?'human':v.who}); work that depends on it slips too.`,"Do or assign it now, or move the due date if the old one no longer holds. Not needed → 'Cancel'."],
- paused:v=>[`${v.title} — paused midway`,v.reason||'The previous session stopped before finishing.',"Nothing to do if an agent should pick it up again (task_next hands it out). Not doing it → 'Cancel'."]}};
+ paused:v=>[`${v.title} — paused midway`,v.reason||'The previous session stopped before finishing.',"Nothing to do if an agent should pick it up again (task_next hands it out). Not doing it → 'Cancel'."],
+ follow_up:v=>[`${v.title} — follow-up due (${v.follow_up||'?'})`,v.reason||'Waiting for an outside reply.',"Chase the party you are waiting on. Got an answer → 'Back to queue'; not yet → set the next follow-up (task_update follow_up=+3d). Not needed → 'Cancel'."]}};
 function alHtml(items,max){const it=max?items.slice(0,max):items;
  return it.map(a=>{if(a.vars&&AUTO_T[lang][a.kind])[a.what,a.why,a.action]=AUTO_T[lang][a.kind](a.vars);
   else if(a.what_vars&&AUTO_T[lang][a.kind])a.what=AUTO_T[lang][a.kind](a.what_vars)[0];const [n,c]=AK[a.kind]||[a.kind,''],auto=a.id.startsWith('auto:');
@@ -893,10 +943,11 @@ function setTab(t){if(!['ov','board','log'].includes(t))t='ov';tab=t;localStorag
  $('#tabOv').classList.toggle('on',t==='ov');$('#tabBoard').classList.toggle('on',t==='board');$('#tabLog').classList.toggle('on',t==='log');refresh()}
 /* ───────── Nhật ký ───────── */
 const KIND={created:'tạo',started:'bắt đầu',progress:'tiến độ',milestone:'mốc',done:'xong',failed:'lỗi',blocked:'bị chặn',
- paused:'tạm dừng',status:'đổi trạng thái',alert:'cần chú ý',alert_resolved:'đã xử lý',note:'ghi chú',edited:'sửa',rollup:'tổng hợp',plan_created:'tạo plan',plan_status:'plan'};
-const KGRP={key:['started','milestone','done','failed','blocked','paused','status','note','plan_created','alert','alert_resolved'],prog:['progress','milestone'],
+ paused:'tạm dừng',status:'đổi trạng thái',alert:'cần chú ý',alert_resolved:'đã xử lý',note:'ghi chú',edited:'sửa',rollup:'tổng hợp',plan_created:'tạo plan',plan_status:'plan',
+ woke:'đánh thức',split:'chia',merged:'gộp',moved:'chuyển plan',superseded:'thay bởi plan',replan:'replan',reviewed:'đã rà soát'};
+const KGRP={key:['started','milestone','done','failed','blocked','paused','status','note','plan_created','alert','alert_resolved','woke','split','merged','moved','superseded','replan','reviewed'],prog:['progress','milestone'],
  end:['done','failed','blocked','paused'],note:['note','status','edited','plan_status','alert','alert_resolved']};
-const KCLS={done:'ok',failed:'err',blocked:'warn',paused:'warn',milestone:'blue',started:'blue'};
+const KCLS={done:'ok',failed:'err',blocked:'warn',paused:'warn',milestone:'blue',started:'blue',replan:'blue',superseded:'warn',woke:'blue'};
 /* Nhật ký: lấy tối đa 2000 sự kiện gần nhất, lọc ở client, chia trang (mặc định 50 dòng/trang, nhớ lựa chọn) */
 let logData=[],logPage=1,logSize=+localStorage.getItem('atLogSize')||50;
 async function loadLog(){logData=await (await fetch('/api/events?limit=2000'+(plan?'&plan='+plan:''))).json();

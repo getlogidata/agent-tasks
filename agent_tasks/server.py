@@ -29,6 +29,8 @@ QUY TẮC BẮT BUỘC khi làm việc thuộc một plan/task:
 6. Động tới ≥2 task cùng lúc (dời hạn, đổi trạng thái, đóng loạt, ghi chú…) → MỘT lần task_batch, không gọi lặp.
 7. User bảo "chạy liên tục / chạy hết plan / làm tới khi cần tôi" → autopilot(action="start", plan_id, allow=…) rồi
    làm liên tiếp các task, KHÔNG dừng hỏi giữa task; chỉ dừng ở điểm cần người → autopilot(action="stop", reason).
+8. User bảo "replan / rà soát plan / dọn plan" → plan_review (chỉ đọc) → cập nhật bối cảnh → đề xuất, user chốt →
+   áp dụng bằng 1 task_batch.
 agent =nhãn người làm, ví dụ "main", "sub:<tên>".
 PHÂN BIỆT 2 nghĩa của "update/cập nhật":
 - "update version agent-tasks", "update/upgrade/cập nhật/nâng cấp agent-tasks" (tên phần mềm, không kèm mã task/plan), "cài bản mới agent-tasks",
@@ -135,15 +137,20 @@ def task_update(task_id: str, title: str | None = None, description: str | None 
                 remove_depends_on: list[str] | None = None, assignee: str | None = None,
                 docs: list[str] | None = None, add_docs: list[str] | None = None, due: str | None = None,
                 start: str | None = None, status: str | None = None, reason: str | None = None,
+                blocked_on: str | None = None, follow_up: str | None = None, wake: str | None = None,
                 agent: str = "main") -> dict:
     """Sửa nội dung/phụ thuộc/scope của task. status = điều phối tay: todo (mở lại / trả về hàng chờ) · cancelled ·
     blocked (+reason) · done — KHÔNG dùng thay task_start/task_finish khi chính agent làm task.
     assignee: "agent" | "human". docs: thay toàn bộ danh sách tài liệu liên quan; add_docs: thêm vào.
     due: hạn chót "YYYY-MM-DD [HH:MM]" | "DD/MM"; "" = xoá hạn. Hạn đang ghi trong tiêu đề ("hạn 25/12") → chuyển
-    sang due khi động tới task đó. start: ngày bắt đầu dự kiến (cùng định dạng due); "" = xoá."""
+    sang due khi động tới task đó. start: ngày bắt đầu dự kiến (cùng định dạng due); "" = xoá.
+    Task blocked: blocked_on = external (chờ khách/bên ngoài) | human | tech; follow_up = ngày nhắc lại bên được chờ
+    (trước ngày đó không nhắc ở Cần chú ý). wake = hẹn giờ task paused/blocked tự về hàng chờ (việc theo dõi /
+    xác minh sau N ngày). follow_up/wake nhận "+2d" | "+12h" | "YYYY-MM-DD [HH:MM]"; "" = xoá."""
     f = dict(title=title, description=description, acceptance=acceptance, priority=priority, scope=scope,
              parent=parent, add_depends_on=add_depends_on, remove_depends_on=remove_depends_on, assignee=assignee,
-             docs=docs, add_docs=add_docs, due=due, start=start)
+             docs=docs, add_docs=add_docs, due=due, start=start, blocked_on=blocked_on, follow_up=follow_up,
+             wake=wake)
 
     def go(con):
         res = core.update_task(con, task_id, agent, **f) if any(v is not None for v in f.values()) else None
@@ -169,17 +176,21 @@ def plan_get(plan_id: str) -> dict:
 def plan_update(plan_id: str, title: str | None = None, goal: str | None = None, context: str | None = None,
                 source: str | None = None, docs: list[str] | None = None, add_docs: list[str] | None = None,
                 due: str | None = None, repo: str | None = None, status: str | None = None,
-                agent: str = "main") -> dict:
+                reviewed: bool = False, agent: str = "main") -> dict:
     """Sửa thông tin plan: title, goal (mục tiêu), context (bối cảnh), source (file plan gốc);
-    status = "closed" (đóng/lưu trữ plan) | "active" (mở lại);
+    status = "closed" (đóng/lưu trữ plan) | "on_hold" (hoãn: task không vào task_next, không bị nhắc/rà soát; plan
+    vẫn hiện trong plan_list) | "active" (mở lại);
     docs = thay toàn bộ tài liệu liên quan, add_docs = thêm vào; due = deadline cả plan. "" = xoá trường đó.
-    repo = chuyển plan sang project khác (task của plan đi theo). Đổi tên cả project thì dùng project_rename."""
-    if status is not None and status not in ("closed", "active"):
-        return {"ok": False, "error": "status phải là closed | active"}
+    repo = chuyển plan sang project khác (task của plan đi theo). Đổi tên cả project thì dùng project_rename.
+    reviewed=true: ghi nhận đã rà soát plan (replan xong / rà soát mà không cần đổi gì) → reviewed_at = bây giờ."""
+    if status is not None and status not in core.PLAN_STATUSES:
+        return {"ok": False, "error": "status phải là closed | on_hold | active"}
 
     def go(con):
         if status is not None:
             core.set_plan_status(con, plan_id, status)
+        if reviewed:
+            core.mark_reviewed(con, plan_id, agent)
         return core.update_plan(con, plan_id, agent, title=title, goal=goal, context=context, source=source,
                                 docs=docs, add_docs=add_docs, due=due, repo=repo)
     return _run(go)
@@ -269,8 +280,19 @@ def task_get(task_id: str) -> dict:
 @mcp.tool()
 def task_next(plan_id: str | None = None, limit: int = 5, repo: str | None = None) -> dict:
     """Task sẵn sàng làm ngay. parallel_batch = các task chạy song song được (không đụng scope nhau
-    và không đụng task đang chạy). Không gồm task của Người (assignee=human). Cùng ưu tiên: hạn gần trước."""
-    return _run(core.ready_tasks, plan_id, limit, repo)
+    và không đụng task đang chạy). Không gồm task của Người (assignee=human). Cùng ưu tiên: hạn gần trước.
+    Gọi không có plan_id: có thể kèm review_hint = plan của project nên replan (chỉ báo user, không tự rà soát)."""
+    def go(con):
+        res = core.ready_tasks(con, plan_id, limit, repo)
+        if not plan_id:
+            try:
+                hint = core.review_hint(con, repo or _cur_project())
+            except Exception:
+                hint = None
+            if hint:
+                res["review_hint"] = hint
+        return res
+    return _run(go)
 
 
 @mcp.tool()
@@ -288,12 +310,16 @@ def task_progress(task_id: str, message: str, percent: int | None = None, milest
 
 @mcp.tool()
 def task_finish(task_id: str, status: str, summary: str, outputs: list[str] | None = None,
-                why: str | None = None, action: str | None = None, agent: str | None = None) -> dict:
+                why: str | None = None, action: str | None = None, blocked_on: str | None = None,
+                follow_up: str | None = None, wake: str | None = None, agent: str | None = None) -> dict:
     """Kết thúc lượt làm. status: done | failed | blocked | paused. summary bắt buộc (kết quả, bằng chứng,
     lý do chặn, bước tiếp theo). outputs: file/commit/MR/link. Trả về các task vừa được mở khoá.
     Khi blocked/failed: NÊN có why (tại sao — 1 câu, người không đọc code vẫn hiểu) và action (cần làm gì /
-    phương án cần chốt, ngắn gọn) → hiện ở mục Cần chú ý của dashboard; tự đóng khi task đổi trạng thái."""
-    res = _run(core.finish_task, task_id, status, summary, outputs, agent, _sid(), why, action)
+    phương án cần chốt, ngắn gọn) → hiện ở mục Cần chú ý của dashboard; tự đóng khi task đổi trạng thái.
+    Chờ khách/bên ngoài: blocked + blocked_on="external" + follow_up="+3d" (ngày nhắc lại).
+    Việc theo dõi/xác minh sau N giờ/ngày: paused + wake="+1d" (tự về hàng chờ đúng hẹn) — đừng paused vô thời hạn."""
+    res = _run(core.finish_task, task_id, status, summary, outputs, agent, _sid(), why, action, blocked_on,
+               follow_up, wake)
     return _with_autopilot(res, task_id)
 
 
@@ -322,21 +348,31 @@ def task_note(task_id: str, message: str, agent: str = "main") -> dict:
 
 
 @mcp.tool()
-def task_batch(ops: list[dict], atomic: bool = False, agent: str = "main") -> dict:
+def task_batch(ops: list[dict], atomic: bool = False, replan: dict | None = None, agent: str = "main") -> dict:
     """Cập nhật NHIỀU task trong MỘT lần gọi — dùng thay cho gọi lặp task_update/task_finish/
     task_progress/task_note/task_start khi động tới ≥2 task.
     ops: [{op, task_id: "T12" | task_ids: ["T12","T13"], ...trường của op, agent?}]
       update     : title, description, acceptance, priority, scope, parent, add_depends_on, remove_depends_on,
-                   assignee, docs, add_docs, due, start   (như task_update)
+                   assignee, docs, add_docs, due, start, blocked_on, follow_up, wake   (như task_update)
       set_status : status, reason                          (như task_update(status=…))
-      finish     : status, summary, outputs, why, action   (như task_finish)
+      finish     : status, summary, outputs, why, action, blocked_on, follow_up, wake   (như task_finish)
       progress   : message, percent, milestone             (như task_progress)
       note       : message                                 (như task_note)
       start      : force                                   (như task_start)
+    Thao tác cấu trúc (replan — trình user chốt trước, nên atomic=true):
+      split      : parts:[{key?, title, …như task; blocked_reason?+blocked_on?+follow_up? = phần đang chờ}],
+                   downstream_to?(key | số thứ tự | "last" = phần mà task phía sau thật sự cần), reason
+                   → task gốc thành task cha của các phần
+      merge      : into:"T5", reason   → task trùng bị huỷ "gộp vào T5", phụ thuộc + task đang chờ nó chuyển sang T5
+      move       : plan_id (plan đích), parent?, reason   → kèm task con, giữ phụ thuộc
+      supersede  : plan_id (plan cũ), by (plan mới), move_open? (true | ["T12",…]), reason — KHÔNG cần task_id
+                   → chuyển task còn cần sang plan mới, huỷ phần còn lại, đóng plan cũ (superseded_by)
     task_ids = áp cùng thao tác cho nhiều task (vd. dời hạn 5 task, huỷ cả loạt). Lệnh chạy theo thứ tự.
     atomic=false (mặc định): lệnh lỗi được bỏ qua, phần còn lại vẫn ghi; atomic=true: một lỗi → không ghi gì.
-    Trường lạ / op sai bị từ chối trước khi ghi bất cứ gì. Trả về results từng lệnh + unlocked."""
-    res = _run(core.batch_tasks, ops, atomic, agent, _sid())
+    Trường lạ / op sai bị từ chối trước khi ghi bất cứ gì. Trả về results từng lệnh + unlocked.
+    replan = {plan_id, rationale}: lượt replan ĐÃ ĐƯỢC USER CHỐT → ghi lịch sử replan (lý do + trước/sau từng task,
+    xem ở plan_get(...).replans) và đặt reviewed_at của plan."""
+    res = _run(core.batch_tasks, ops, atomic, agent, _sid(), replan)
     fin = next((o.get("task_id") or (o.get("task_ids") or [None])[0] for o in ops
                 if isinstance(o, dict) and o.get("op") == "finish"), None)
     return _with_autopilot(res, fin) if fin else res
@@ -385,6 +421,21 @@ def report(plan_id: str | None = None) -> dict:
     """Báo cáo điều phối: tổng số, %, đang chạy (stale), cần chú ý (mỗi mục what/why/action, id để
     alert_resolve), đợt song song tiếp."""
     return _run(core.report, plan_id)
+
+
+@mcp.tool()
+def plan_review(plan_id: str | None = None, repo: str | None = None, stale_days: float | None = None,
+                limit: int = 60) -> dict:
+    """REPLAN: chẩn đoán plan đã chạy lâu (CHỈ ĐỌC, không sửa gì). Dùng khi user nói "replan", "rà soát plan",
+    "plan cũ rồi", "dọn plan", hoặc trước khi đặt lại ưu tiên. Phạm vi: plan_id | repo (mọi plan active của
+    project) | bỏ trống (mọi plan active). stale_days mặc định theo config review_stale_days (7).
+    findings[] (sắp theo impact = số task chưa đóng phải chờ, tính cả liên plan): kind ∈ plan_empty (hết task mở →
+    đóng) · stuck (blocked/paused/failed lâu; chain = task kẹt theo) · chain_blocked · overdue · overlap (plan trùng /
+    bị plan mới thay) · plan_dormant · context_stale (plan khác đã sửa cùng file sau khi context được viết) ·
+    priority_drift · split_candidate · parent_open. Mỗi mục có what / why / suggest.
+    Sau đó: đọc lại source/docs + git log để cập nhật bối cảnh, trình bày đề xuất cho user và CHỜ user chốt;
+    áp dụng bằng 1 lần task_batch (+ plan_update để đóng plan / sửa context). Không tự áp dụng."""
+    return _run(core.plan_review, plan_id, repo, stale_days, limit)
 
 
 @mcp.tool()

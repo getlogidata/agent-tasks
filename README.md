@@ -20,7 +20,7 @@ install (clone the repo, download dependencies).
 | Component | File |
 |---|---|
 | Core + SQLite (WAL) | `agent_tasks/core.py` |
-| MCP over stdio (30 tools) | `agent_tasks/server.py` |
+| MCP over stdio (28 tools) | `agent_tasks/server.py` |
 | Hooks that enforce the workflow | `agent_tasks/hooks.py` |
 | Dashboard: Overview (KPIs, burn-up, what needs a decision), Task board as Columns / Map / Gantt, Log; EN · VI | `agent_tasks/dashboard.py` + `dashboard.html` |
 | Workflow skill | `skill/agent-tasks/SKILL.md` |
@@ -47,6 +47,7 @@ To make sure the agent follows the workflow, start the request with the skill: `
 | See dashboard | `Open the dashboard` · `Report progress on P3` |
 | Pick up later | In a new session: `Continue P3` |
 | Change many tasks at once | `Move the due date of all P3 tasks to Friday` |
+| Review a plan that has run for a while | `Replan P5` · `Review all plans` · `Clean up plans` |
 
 While a task is in progress, the agent must post progress and finish it (`done` / `blocked` / `paused`) before ending its turn.
 In Claude Code the hooks enforce this. On the dashboard you can follow everything live, open **ⓘ** for a plan's goal and
@@ -142,12 +143,14 @@ Outside those projects the hooks stay silent; MCP tools still work but nothing i
 | `all_git_repos` | enable for every git repo |
 | `strict` | default `false`; `true` = also block stopping when files were edited without a task attached |
 | `stale_minutes` | an in_progress task with no update for this many minutes is flagged "silent" (default 30) |
+| `review_stale_days` | `plan_review` treats a plan / blocked task with no events for this many days as dormant / stuck (default 7) |
+| `review_after_days` | remind to replan a plan not reviewed for this many days; a reviewed plan's findings stay hidden this long (default 7; `0` = no reminders) |
 | `dashboard_port` | default 8765 |
 | `db` | DB file path (default `~/.local/share/agent_tasks/tasks.db`) |
 
 ### What the hooks do
 
-SessionStart (loads the rules + the project's task state, starts the dashboard) · UserPromptSubmit (reminds about held tasks) ·
+SessionStart (loads the rules + the project's task state + plans due for a replan, starts the dashboard) · UserPromptSubmit (reminds about held tasks) ·
 PostToolUse (links task ↔ session, autopilot run ↔ session) · Stop/SubagentStop (blocks stopping while an in_progress task wasn't updated this turn; in **autopilot** it also blocks stopping while the plan still has ready agent tasks) ·
 SessionEnd (unfinished tasks → paused).
 
@@ -160,8 +163,29 @@ irreversible/outward action outside `allow`, a decision, or a login/manual step 
 The Stop hook enforces this; `autopilot(action="status")` lists active runs. Codex (no hooks) relies only on the `autopilot`
 hint returned by `task_finish`.
 
+### Replan
+
+Plans that run for weeks drift: new tasks appear, context goes stale, tasks sit blocked or paused. Say "replan P5"
+(or "review all plans"). The agent:
+
+1. calls `plan_review` (read-only) → findings ranked by impact (how many open tasks wait on it, across plans):
+   plans with nothing left open, tasks stuck for days and what is stuck behind them, overdue work, plans that overlap or
+   were superseded by a newer plan, dormant plans, stale context, priority drift, tasks worth splitting;
+2. re-reads the plan's source/docs and git history to refresh the context;
+3. proposes changes and **waits for you to decide**;
+4. applies what you approved in one `task_batch(atomic=true, replan={plan_id, rationale})` — with structural ops
+   `split` (one task → parts; work that can go ahead is separated from the part that waits), `merge` (duplicates),
+   `move` (to another plan) and `supersede` (an old plan replaced by a new one) — which records a replan history
+   (before/after of every task) shown in the plan drawer.
+
+Waiting is modelled explicitly instead of leaving tasks `paused` forever: a task blocked on a client gets
+`blocked_on="external"` + `follow_up="+3d"` (silent until the follow-up date, then raised in *Needs attention*), and
+a "check again tomorrow" task gets `wake="+1d"` (back in the queue on time). A plan put on hold gets `status="on_hold"`.
+The dashboard's plan drawer has a **Review plan** button with the same findings.
+
 ### Notes
 
+- Tests: `python -m unittest discover -s tests` (standard library, temporary SQLite DBs).
 - Moved the code folder? Re-run `install.py` (hook/MCP/skill paths are absolute). Editing the code needs no reinstall.
 - The DB is per machine. To move machines, copy `~/.local/share/agent_tasks/tasks.db` while no Claude session is running.
 - Many projects share one DB/dashboard; plans and tasks carry the project name (`repo`) for filtering.

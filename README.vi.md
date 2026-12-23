@@ -20,7 +20,7 @@ Dùng chung cho **nhiều project**, mỗi máy một DB và một dashboard.
 | Thành phần | File |
 |---|---|
 | Lõi + SQLite (WAL) | `agent_tasks/core.py` |
-| MCP stdio (30 tool) | `agent_tasks/server.py` |
+| MCP stdio (28 tool) | `agent_tasks/server.py` |
 | Hook ép quy trình | `agent_tasks/hooks.py` |
 | Dashboard: Tổng quan (KPI, burn-up, việc cần quyết), Bảng task dạng Cột / Sơ đồ / Gantt, Nhật ký; EN · VI | `agent_tasks/dashboard.py` + `dashboard.html` |
 | Skill quy trình | `skill/agent-tasks/SKILL.md` |
@@ -47,6 +47,7 @@ Muốn chắc agent theo đúng quy trình thì gọi skill ở đầu câu: `/a
 | Xem dashboard | `Mở dashboard` · `Báo cáo tiến độ P3` |
 | Làm tiếp hôm sau | Ở phiên mới: `Tiếp tục P3` |
 | Sửa nhiều task một lúc | `Dời hạn mọi task của P3 sang thứ Sáu` |
+| Rà soát plan đã chạy lâu | `Replan P5` · `Rà soát các plan` · `Dọn plan` |
 
 Khi đang làm một task, agent phải báo tiến độ và kết thúc task (`done` / `blocked` / `paused`) trước khi dừng lượt.
 Với Claude Code, hook ép việc này. Trên dashboard bạn theo dõi trực tiếp, bấm **ⓘ** để xem mục tiêu và bối cảnh của plan,
@@ -141,12 +142,14 @@ Ngoài các project đó: hook im lặng, tool MCP vẫn gọi được nhưng k
 | `all_git_repos` | bật cho mọi git repo |
 | `strict` | mặc định `false`; `true` = chặn dừng cả khi sửa file mà không gắn task |
 | `stale_minutes` | task in_progress im lặng quá số phút này bị đánh dấu "im lặng" (mặc định 30) |
+| `review_stale_days` | `plan_review` coi plan / task bị chặn không có sự kiện quá số ngày này là ngủ / kẹt lâu (mặc định 7) |
+| `review_after_days` | nhắc replan plan chưa rà soát quá số ngày này; plan đã rà soát thì ẩn phát hiện trong khoảng này (mặc định 7; `0` = tắt nhắc) |
 | `dashboard_port` | mặc định 8765 |
 | `db` | đường dẫn file DB (mặc định `~/.local/share/agent_tasks/tasks.db`) |
 
 ### Hook làm gì
 
-SessionStart (nạp quy tắc + trạng thái task của project, tự bật dashboard) · UserPromptSubmit (nhắc task đang giữ) ·
+SessionStart (nạp quy tắc + trạng thái task của project + plan nên replan, tự bật dashboard) · UserPromptSubmit (nhắc task đang giữ) ·
 PostToolUse (gắn task ↔ phiên, gắn lượt chạy liên tục ↔ phiên) · Stop/SubagentStop (chặn dừng khi task in_progress chưa cập nhật trong lượt; phiên đang **chạy liên tục** mà plan còn task agent sẵn sàng thì chặn dừng để làm tiếp) ·
 SessionEnd (task dở → paused).
 
@@ -159,8 +162,27 @@ nhận hành động khó đảo ngược/ra bên ngoài ngoài phạm vi `allow
 `autopilot(action="stop", reason)`. Hook Stop ép điều này; `autopilot(action="status")` xem các lượt đang bật. Codex (không có hook) chỉ
 dựa vào gợi ý `autopilot` trong kết quả `task_finish`.
 
+### Replan (rà soát plan đã chạy lâu)
+
+Plan chạy vài tuần thì lệch dần: có task mới, bối cảnh cũ đi, task nằm blocked/paused lâu. Nói "replan P5"
+(hoặc "rà soát các plan"). Agent sẽ:
+
+1. gọi `plan_review` (chỉ đọc) → danh sách phát hiện xếp theo mức ảnh hưởng (bao nhiêu task chưa đóng phải chờ,
+   tính cả liên plan): plan hết task mà chưa đóng, task kẹt lâu và chuỗi kẹt theo, việc quá hạn, plan trùng hoặc bị plan
+   mới thay hướng, plan ngủ, bối cảnh cũ, lệch ưu tiên, task nên chia;
+2. đọc lại tài liệu nguồn + git log để cập nhật bối cảnh;
+3. đề xuất thay đổi và **chờ bạn chốt**;
+4. áp dụng phần đã chốt bằng một `task_batch(atomic=true, replan={plan_id, rationale})` — có thao tác cấu trúc
+   `split` (chia task: tách phần làm được khỏi phần đang chờ), `merge` (gộp task trùng), `move` (chuyển sang plan khác),
+   `supersede` (plan cũ được plan mới thay) — và ghi lịch sử replan (trước/sau từng task), xem ở drawer plan.
+
+Việc chờ được ghi rõ thay vì để `paused` vô thời hạn: task chờ khách → `blocked_on="external"` + `follow_up="+3d"`
+(im lặng tới ngày nhắc lại rồi mới lên *Cần chú ý*); việc "mai kiểm lại" → `wake="+1d"` (tự về hàng chờ đúng hẹn).
+Plan cố ý hoãn → `status="on_hold"`. Drawer plan trên dashboard có nút **Rà soát plan** cho cùng danh sách phát hiện.
+
 ### Ghi chú
 
+- Test: `python -m unittest discover -s tests` (thư viện chuẩn, DB SQLite tạm).
 - Đổi chỗ thư mục code ⇒ chạy lại `install.py` (đường dẫn hook/MCP/skill là tuyệt đối). Sửa code thì không cần.
 - DB là riêng từng máy. Chuyển máy: copy `~/.local/share/agent_tasks/tasks.db` khi không có phiên Claude nào chạy.
 - Nhiều project dùng chung một DB/dashboard; plan và task mang tên project (`repo`) để lọc.

@@ -56,6 +56,12 @@ def main():
             pass
         ctx = RULES.format(name=repo, port=cfg.get("dashboard_port", 8765))
         brief = status_brief(con, repo)
+        try:
+            hint = core.review_hint(con, repo)
+        except Exception:
+            hint = None
+        if hint:
+            brief = (brief + "\n" if brief else "") + hint
         out({"hookSpecificOutput": {"hookEventName": "SessionStart",
                                     "additionalContext": ctx + ("\n" + brief if brief else "")}})
 

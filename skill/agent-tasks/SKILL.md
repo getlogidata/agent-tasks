@@ -1,6 +1,6 @@
 ---
 name: agent-tasks
-description: Quy trình bắt buộc quản lý task qua MCP agent_tasks (mọi project đã bật agent_tasks — có khối [agent_tasks] đầu phiên) — lập plan từ research/plan thành task có phụ thuộc/task con/scope, chọn task chạy song song, nhận task, báo tiến độ ở mốc, kết thúc task, giao subagent, báo cáo; xem/tạo/đổi tên project, chuyển plan sang project khác. Dùng khi có plan/research cần triển khai, khi user nói "lên task", "chia task", "chạy song song", "chạy liên tục", "chạy hết plan", "autopilot", "làm task T..", "báo cáo tiến độ", "task nào tiếp", hoặc trước khi bắt đầu sửa code thuộc một plan. Cũng dùng khi user nói "update version agent-tasks", "update/upgrade/cập nhật/nâng cấp agent-tasks" — đó là NÂNG CẤP PHẦN MỀM (gọi upgrade_software), không phải cập nhật trạng thái task.
+description: Quy trình bắt buộc quản lý task qua MCP agent_tasks (mọi project đã bật agent_tasks — có khối [agent_tasks] đầu phiên) — lập plan từ research/plan thành task có phụ thuộc/task con/scope, chọn task chạy song song, nhận task, báo tiến độ ở mốc, kết thúc task, giao subagent, báo cáo; xem/tạo/đổi tên project, chuyển plan sang project khác. Dùng khi có plan/research cần triển khai, khi user nói "lên task", "chia task", "chạy song song", "chạy liên tục", "chạy hết plan", "autopilot", "làm task T..", "báo cáo tiến độ", "task nào tiếp", "replan", "rà soát plan", "plan cũ rồi", "dọn plan", "task kẹt lâu", hoặc trước khi bắt đầu sửa code thuộc một plan. Cũng dùng khi user nói "update version agent-tasks", "update/upgrade/cập nhật/nâng cấp agent-tasks" — đó là NÂNG CẤP PHẦN MỀM (gọi upgrade_software), không phải cập nhật trạng thái task.
 ---
 
 # agent-tasks
@@ -84,6 +84,10 @@ task_finish(T, status, summary, outputs)
 
 - `summary` phải có: làm gì, bằng chứng (test/số liệu), việc còn lại / bước tiếp.
 - `done` chỉ khi đạt acceptance. Chưa đạt ⇒ `failed` (lỗi) / `blocked` (chờ người khác — ghi chờ ai, câu hỏi gì) / `paused` (dừng giữa chừng).
+- Chờ khách / bên ngoài ⇒ `task_finish(blocked, …, blocked_on="external", follow_up="+3d")`: trước ngày nhắc lại mục Cần
+  chú ý im lặng, tới ngày thì hiện "đến ngày nhắc lại". Việc **theo dõi / xác minh sau N giờ/ngày** (DAG chạy ổn 2–3 ngày,
+  lượt 07:00 hôm sau…) ⇒ `task_finish(paused, …, wake="+1d")`: task tự về hàng chờ đúng hẹn. Đừng `paused` vô thời hạn.
+  Nhận `"+2d"` · `"+12h"` · `"YYYY-MM-DD [HH:MM]"`; sửa / xoá bằng `task_update(follow_up=…, wake=…)` (`""` = xoá).
 - `blocked`/`failed` ⇒ thêm `why` (tại sao — 1 câu, người không đọc code vẫn hiểu) và `action` (cần làm gì / phương án
   cần chốt A·B) → hiện ở mục **Cần chú ý** theo khung Cái gì? · Tại sao? · Cần làm gì?. Mục tự đóng khi task đổi trạng thái.
 - Cần user quyết mà không chặn task ⇒ `alert_raise(what, why, action, task_id)`; đã chốt/hết hiệu lực ⇒ `alert_resolve(id, resolution)`.
@@ -111,6 +115,60 @@ task_batch(ops=[
 - `atomic=false` (mặc định): lệnh lỗi bỏ qua, phần còn lại vẫn ghi — đọc `results[].ok/error`.
   `atomic=true`: một lỗi ⇒ không ghi gì (dùng khi các thay đổi phải đi cùng nhau).
 - Op sai / trường lạ bị từ chối trước khi ghi bất cứ gì. `unlocked` gộp từ mọi `finish(done)`.
+- Thao tác cấu trúc `split` · `merge` · `move` · `supersede` — xem mục 2c.
+
+## 2c. Replan — rà soát plan đã chạy lâu
+
+User nói "**replan** P5", "rà soát các plan", "plan cũ rồi", "dọn plan", "task này kẹt lâu quá", hoặc đầu phiên có nhắc
+"P5 chưa rà soát N ngày" ⇒ (KHÔNG tự áp dụng thay đổi trước khi user chốt):
+
+1. **Chẩn đoán**: `plan_review(plan_id)` (một plan) · `plan_review(repo=…)` (cả project) · `plan_review()` (mọi plan).
+   `findings` sắp theo `impact` (số task chưa đóng phải chờ, tính cả liên plan). Loại:
+   `plan_empty` · `stuck` (+`chain`) · `chain_blocked` · `overdue` · `overlap` (plan trùng / bị plan mới thay) ·
+   `plan_dormant` · `context_stale` · `priority_drift` · `split_candidate` · `parent_open`.
+2. **Cập nhật bối cảnh** cho plan có `context_stale` / `plan_dormant` / `overlap`: đọc lại `source` + `docs`,
+   `git log` các file trong scope, plan liên quan (`plan_get`), memory/tài liệu dự án. Ghi lại cái đã đổi so với lúc lập plan.
+3. **Đề xuất cho user chốt**: một bảng ngắn, mỗi dòng = phát hiện → đề xuất → lý do. Ưu tiên mục impact cao. Gộp mục
+   cùng loại (vd. "đóng 8 plan rỗng: P2, P6…"). Việc ra bên ngoài (nhắc khách) là của user ⇒ đề xuất, không tự gửi.
+   Câu hỏi chốt tách đoạn riêng; user có thể chốt từng phần.
+4. **Áp dụng** phần đã chốt bằng **một** `task_batch(ops=[…], atomic=true, replan={"plan_id": "P5", "rationale": "<user
+   chốt gì>"})` — ghi lịch sử replan (trước/sau từng task, xem `plan_get(...).replans`) và đặt `reviewed_at`.
+   Đóng plan ⇒ `plan_update(status="closed")`; sửa bối cảnh ⇒ `plan_update(context=…)`;
+   rà soát mà không cần đổi gì ⇒ `plan_update(plan_id, reviewed=true)`.
+5. Báo user ≤ 6 dòng: đã đổi gì, còn chờ user gì.
+
+Xử lý theo loại:
+
+| Phát hiện | Cách xử lý thường gặp |
+|---|---|
+| `plan_empty` | `plan_update(status="closed")`; còn việc chưa ghi ⇒ `task_add` trước |
+| `stuck` chờ bên ngoài | user nhắc lại bên được chờ; `update` `blocked_on="external"`, `follow_up="+3d"`; tách phần làm được (`split`) để `chain` không kẹt |
+| `stuck` việc theo dõi / xác minh | kiểm ngay kết quả rồi `finish(done)`, hoặc `update` `wake="+1d"` |
+| `stuck` kẹt kỹ thuật / `split_candidate` | `split` thành phần làm ngay + phần chờ; `downstream_to` = phần mà task sau thật sự cần |
+| `overlap` (plan mới thay hướng) | `supersede` plan cũ, `move_open` = task còn cần |
+| `overlap` (2 việc khác nhau) | nối `add_depends_on` giữa task liên quan, hoặc `merge` task trùng |
+| `overdue` / `priority_drift` | dời `due`, đặt lại `priority`, hoặc huỷ |
+| Báo sai / user chốt "không sao" | `plan_update(plan_id, reviewed=true)` → ẩn `plan_dormant` / `overlap` của plan đó trong `review_after_days`, tự hiện lại khi có diễn biến mới |
+| Plan cố ý hoãn | `plan_update(plan_id, status="on_hold")`: task không vào `task_next`, không bị rà soát/nhắc; mở lại bằng `status="active"` |
+
+```
+task_batch(atomic=true, replan={"plan_id": "P5", "rationale": "user chốt 23/12: tách phần chờ CK, đóng P9"}, ops=[
+  {"op": "split", "task_id": "T85", "downstream_to": "now", "parts": [
+     {"key": "now",  "title": "Chuẩn bị Sheet + phần đã rõ"},
+     {"key": "wait", "title": "Thu câu trả lời 7 mục từ CK", "assignee": "human",
+      "blocked_reason": "chờ CK trả lời", "blocked_on": "external", "follow_up": "+3d"}]},
+  {"op": "merge",     "task_id": "T40", "into": "T41", "reason": "trùng việc"},
+  {"op": "move",      "task_id": "T50", "plan_id": "P33"},
+  {"op": "supersede", "plan_id": "P9", "by": "P32", "move_open": ["T91"], "reason": "đổi sang pull API"},
+  {"op": "update",    "task_id": "T76", "wake": "+1d"}
+])
+```
+
+- `split`: task gốc thành task cha của các phần (kế thừa scope/priority/assignee nếu không ghi); phần có
+  `blocked_reason` được tạo sẵn ở trạng thái blocked. Task đang `in_progress` không chia / gộp / chuyển được.
+- `merge`: chỉ gộp task lá; phụ thuộc và task đang chờ chuyển sang `into`, task bị gộp → cancelled.
+- `supersede`: cấp plan (không cần `task_id`); `move_open=true` = chuyển mọi task mở, danh sách = chỉ những task đó,
+  còn lại huỷ; plan cũ đóng + ghi `superseded_by`.
 
 ## 2b. Chạy liên tục (autopilot) — làm hết plan, chỉ dừng khi cần người
 
