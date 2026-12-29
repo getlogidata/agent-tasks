@@ -58,6 +58,11 @@ def _linked_outside(con, tasks: list[dict], scope: set[str]) -> list[dict]:
     return ext
 
 
+def _days(v) -> int:
+    """Khoảng xem của tab Tổng quan (số ngày; 0 = toàn bộ). Thiếu / không phải số → 7 ngày."""
+    return min(int(v), 3650) if v and v.isdigit() else 7
+
+
 def state(plan: str | None, show_done: bool = False, project: str | None = None) -> dict:
     con = core.connect()
     try:
@@ -121,8 +126,15 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/overview":
                 con = core.connect()
                 try:
-                    return self._send(200, core.overview(con, q.get("plan") or None, int(q.get("days") or 14),
+                    return self._send(200, core.overview(con, q.get("plan") or None, _days(q.get("days")),
                                                        q.get("project") or None))
+                finally:
+                    con.close()
+            if u.path == "/api/review":  # nút "Rà soát hôm nay": thư mục để mở Claude Code
+                con = core.connect()
+                try:
+                    p = core._repo_path(con, q["project"]) if q.get("project") else None
+                    return self._send(200, {"cwd": p or str(core.ROOT)})
                 finally:
                     con.close()
             if u.path == "/api/events":

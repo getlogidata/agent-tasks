@@ -20,9 +20,9 @@ install (clone the repo, download dependencies).
 | Component | File |
 |---|---|
 | Core + SQLite (WAL) | `agent_tasks/core.py` |
-| MCP over stdio (28 tools) | `agent_tasks/server.py` |
+| MCP over stdio (29 tools) | `agent_tasks/server.py` |
 | Hooks that enforce the workflow | `agent_tasks/hooks.py` |
-| Dashboard: Overview (KPIs, burn-up, what needs a decision), Task board as Columns / Map / Gantt, Log; EN · VI | `agent_tasks/dashboard.py` + `dashboard.html` |
+| Dashboard: Overview (today's to-do, what needs a decision, KPIs, burn-up by time range), Task board as Columns / Map / Gantt, Log; EN · VI | `agent_tasks/dashboard.py` + `dashboard.html` |
 | Workflow skill | `skill/agent-tasks/SKILL.md` |
 | Install + project management | `install.py` |
 

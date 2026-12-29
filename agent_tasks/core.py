@@ -2787,7 +2787,9 @@ def _day(ts: float) -> str:
 
 
 def overview(con, plan_id=None, days=14, project=None) -> dict:
-    """Số liệu tổng quan: KPI, năng suất theo ngày, burn-up, phân bổ theo plan/project, task chạy lâu.
+    """Số liệu tổng quan: KPI, năng suất theo ngày, burn-up, phân bổ theo plan/project, task chạy lâu, việc hôm nay.
+    days = khoảng xem (3 | 7 | 30…, tính cả hôm nay; 0 = toàn bộ thời gian): chỉ áp cho số liệu trong kỳ (period,
+    status_counts, throughput, burnup, by_plan, by_repo). kpi, today, attention, longest_running luôn là hiện tại.
     project = repo của plan (plan không repo → "-"): chỉ tính các plan đang mở của project đó."""
     q = ("SELECT t.*, p.title AS plan_title, p.status AS plan_status FROM tasks t JOIN plans p ON p.id=t.plan_id "
          "WHERE t.id NOT IN (SELECT DISTINCT parent_id FROM tasks WHERE parent_id IS NOT NULL)")
@@ -2815,8 +2817,19 @@ def overview(con, plan_id=None, days=14, project=None) -> dict:
 
     total = len(live)
     c_all = counts(live)
-    cycle = sorted((r["finished_at"] - r["started_at"]) / 3600 for r in live
-                   if r["status"] == "done" and r["started_at"] and r["finished_at"])
+    midnight = datetime.fromtimestamp(ts_now, TZ).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    if days <= 0:  # toàn bộ: từ ngày tạo task đầu tiên
+        first = min((r["created_at"] for r in live if r["created_at"]), default=ts_now)
+        days = max(1, round((midnight - datetime.fromtimestamp(first, TZ).replace(
+            hour=0, minute=0, second=0, microsecond=0).timestamp()) / 86400) + 1)
+        in_range = live
+        since = 0.0
+    else:
+        since = midnight - (days - 1) * 86400
+        in_range = [r for r in live if max(r["created_at"] or 0, r["started_at"] or 0, r["finished_at"] or 0,
+                                           r["last_event_at"] or 0) >= since]
+    fin = [r for r in live if r["status"] == "done" and (r["finished_at"] or 0) >= since]
+    cycle = sorted((r["finished_at"] - r["started_at"]) / 3600 for r in fin if r["started_at"] and r["finished_at"])
 
     def pct(xs, p):
         return round(xs[min(len(xs) - 1, int(p * len(xs)))], 1) if xs else None
@@ -2832,23 +2845,30 @@ def overview(con, plan_id=None, days=14, project=None) -> dict:
         "due_soon": sum(1 for r in live if _due_state(_eff_due(con, r)[0], r["status"]) == "soon"),
         "done_today": sum(1 for r in live if r["status"] == "done" and r["finished_at"]
                           and _day(r["finished_at"]) == today),
-        "cycle_median_h": pct(cycle, 0.5), "cycle_p90_h": pct(cycle, 0.9),
     }
+    period = {"days": days, "active": len(in_range), "done": len(fin),
+              "created": sum(1 for r in live if (r["created_at"] or 0) >= since),
+              "cycle_median_h": pct(cycle, 0.5), "cycle_p90_h": pct(cycle, 0.9)}
 
     ids = [r["id"] for r in rows]
-    ev = con.execute(f"SELECT task_id, kind, ts FROM events WHERE kind IN ('done','started') AND ts>? "
+    ev = con.execute(f"SELECT task_id, kind, ts FROM events WHERE kind='started' AND ts>=? "
                      f"AND task_id IN ({','.join('?' * len(ids)) or 'NULL'})",
-                     (ts_now - days * 86400, *ids)).fetchall()
+                     (since, *ids)).fetchall()
     day_list = [_day(ts_now - i * 86400) for i in range(days - 1, -1, -1)]
     thr = {d: {"done": set(), "started": set()} for d in day_list}
     for e in ev:
         d = _day(e["ts"])
         if d in thr:
             thr[d][e["kind"]].add(e["task_id"])
+    for r in fin:  # theo finished_at: gồm cả task đánh dấu xong bằng tay (không có sự kiện 'done'), khớp burn-up
+        d = _day(r["finished_at"] or 0)
+        if d in thr:
+            thr[d]["done"].add(r["id"])
     throughput = [{"day": d, "done": len(thr[d]["done"]), "started": len(thr[d]["started"])} for d in day_list]
 
     burn = []
-    for i in range(days * 2 - 1, -1, -1):
+    step = max(1, -(-days // 90))  # kỳ dài: lấy mẫu, tối đa ~90 điểm
+    for i in range((days - 1) // step * step, -1, -step):
         end = datetime.fromtimestamp(ts_now - i * 86400, TZ).replace(hour=23, minute=59, second=59).timestamp()
         burn.append({"day": _day(end),
                      "scope": sum(1 for r in live if (r["created_at"] or 0) <= end),
@@ -2858,7 +2878,7 @@ def overview(con, plan_id=None, days=14, project=None) -> dict:
 
     by_plan: dict = {}
     by_repo: dict = {}
-    for r in live:
+    for r in in_range:
         k = f"P{r['plan_id']}"
         by_plan.setdefault(k, {"id": k, "title": r["plan_title"], "rows": []})["rows"].append(r)
         by_repo.setdefault(r["repo"] or "-", []).append(r)
@@ -2875,10 +2895,170 @@ def overview(con, plan_id=None, days=14, project=None) -> dict:
     for r in running:
         owners[r["owner"] or "-"] = owners.get(r["owner"] or "-", 0) + 1
 
-    return {"kpi": kpi, "status_counts": c_all, "throughput": throughput, "burnup": burn,
+    attention = _overview_attention(con, plan_id, project)
+    return {"kpi": kpi, "period": period, "status_counts": counts(in_range), "throughput": throughput, "burnup": burn,
             "by_plan": sorted(plans, key=lambda x: x["id"]), "by_repo": sorted(repos, key=lambda x: -x["total"]),
             "longest_running": longest, "owners": owners,
-            "attention": _overview_attention(con, plan_id, project)}
+            "attention": attention, "today": today_items(con, live, cls, attention),
+            "priority_plans": [] if plan_id else priority_plans(con, live, cls, attention)}
+
+
+# Lý do một việc vào danh sách hôm nay, gấp trước → sau
+TODAY_ORDER = ("overdue", "due_today", "follow_up", "start", "woke", "custom", "failed", "blocked", "stale",
+               "human", "paused", "next")
+
+
+def today_items(con, rows, cls, attention, max_human=5, max_next=3) -> list[dict]:
+    """Việc cần làm hôm nay: tính lại từ trạng thái hiện tại mỗi lần gọi (không lưu, không gọi LLM).
+    Gồm mục Cần chú ý đang mở (mục đã ẩn / chưa tới ngày nhắc thì không có), hạn trong hôm nay, tới ngày bắt đầu dự
+    kiến, vừa được đánh thức hôm nay, rồi gợi ý thêm: max_human việc của Người đã sẵn sàng (đang giữ chân nhiều task
+    nhất) và max_next task agent nên giao tiếp — chỉ là gợi ý nên có giới hạn, danh sách đủ ở tab Bảng task.
+    Mỗi task một dòng, gộp lý do; xếp theo lý do gấp nhất → số task đang phải chờ nó → ưu tiên."""
+    ts_now = now()
+    today = _day(ts_now)
+    by = {f"T{r['id']}": r for r in rows}
+    items: dict[str, dict] = {}
+
+    def add(key, kind, **f):
+        it = items.setdefault(key, {"task": None, "plan": None, "title": None, "action": None, "reasons": []})
+        if kind not in it["reasons"]:
+            it["reasons"].append(kind)
+        for k, v in f.items():
+            it[k] = it[k] or v
+
+    for a in attention:
+        r = by.get(a.get("task"))
+        if a["kind"] == "paused" and r is not None and cls[r["id"]] == "waiting":
+            continue  # còn chờ task khác, hôm nay chưa làm được
+        own = a["kind"] == "custom"  # agent viết riêng: nội dung mục rõ hơn tiêu đề task
+        add(a["id"] if own or r is None else a["task"], a["kind"], task=a.get("task"), plan=a.get("plan"),
+            title=a["what"] if own or r is None else r["title"],
+            action=None if a["id"].startswith("auto:") else a["action"])
+
+    woke = {f"T{x[0]}" for x in con.execute("SELECT task_id, ts FROM events WHERE kind='woke' AND ts>?",
+                                          (ts_now - 86400,)) if _day(x[1]) == today}
+    for t, r in by.items():
+        if r["status"] in CLOSED:
+            continue
+        f = {"task": t, "plan": f"P{r['plan_id']}", "title": r["title"]}
+        due = _eff_due(con, r)[0]
+        if due is not None and due >= ts_now and _day(due) == today:
+            add(t, "due_today", **f)
+        if cls[r["id"]] != "ready":
+            continue
+        if r["start_at"] and _day(r["start_at"]) <= today:
+            add(t, "start", **f)
+        if t in woke:
+            add(t, "woke", **f)
+        if r["assignee"] == "human":
+            add(t, "human", **f)
+    n = 0
+    for x in ready_tasks(con, limit=1000)["parallel_batch"]:
+        if n >= max_next:
+            break
+        if x["id"] in by and x["id"] not in items:
+            add(x["id"], "next", task=x["id"], plan=x["plan_id"], title=x["title"])
+            n += 1
+
+    rank = {k: i for i, k in enumerate(TODAY_ORDER)}
+    for it in items.values():
+        r = by.get(it["task"])
+        it["reasons"].sort(key=lambda k: rank.get(k, 99))
+        it["assignee"] = (r["assignee"] or "agent") if r is not None else None
+        it["priority"] = (r["priority"] or 2) if r is not None else 2
+        it["due"] = fmt_due(_eff_due(con, r)[0]) if r is not None else None
+        it["unlocks"] = len(_downstream(con, r["id"])) if r is not None else 0
+    out = sorted(items.values(), key=lambda it: (rank.get(it["reasons"][0], 99), -it["unlocks"], it["priority"],
+                                                  tid(it["task"]) if it["task"] else 0))
+    extra = [it for it in out if it["reasons"] == ["human"]][max_human:]
+    return [it for it in out if it not in extra]
+
+
+DECISION_KINDS = ("custom", "failed", "blocked", "stale")  # cột Cần quyết của tab Tổng quan (QK trong dashboard.html)
+
+
+def today_brief(con, project=None) -> dict:
+    """Đúng các danh sách của tab Tổng quan (việc hôm nay · cần quyết · plan ưu tiên · đang chạy) dạng gọn cho agent,
+    kèm đường dẫn project để đối chiếu thực tế. Chỉ đọc. Mỗi task chỉ ở một danh sách, như trên dashboard."""
+    if project:
+        names = {r[0] for r in con.execute("SELECT DISTINCT COALESCE(repo,'-') FROM plans WHERE status='active'")}
+        if project not in names:
+            raise TaskError(f"project {project!r} không có plan đang mở. Đang có: {', '.join(sorted(names)) or '(trống)'}")
+    o = overview(con, project=project, days=7)
+    late = {a["task"]: a["vars"]["days"] for a in o["attention"] if a["kind"] == "overdue"}
+    waits = {i["task"]: i["unlocks"] for i in o["today"] if i["task"]}
+    decisions = [{"alert_id": a["id"], "kind": a["kind"], "task": a["task"], "plan": a["plan"], "what": a["what"],
+                  "why": a["why"], "action": a["action"], "since": a["since"], "waiting": waits.get(a["task"], 0),
+                  "days_late": late.get(a["task"])} for a in o["attention"] if a["kind"] in DECISION_KINDS]
+    decisions.sort(key=lambda d: (d["days_late"] is None, d["kind"] != "custom", -d["waiting"]))
+    decided = {d["task"] for d in decisions if d["task"]}
+
+    def item(i):
+        r = _task_row(con, tid(i["task"]))
+        return {"task": i["task"], "plan": i["plan"], "title": i["title"], "reasons": i["reasons"],
+                "assignee": i["assignee"], "due": i["due"], "days_late": late.get(i["task"]), "waiting": i["unlocks"],
+                "repo": r["repo"], "last_update": fmt_ts(r["last_event_at"] or r["updated_at"])}
+
+    todo = [item(i) for i in o["today"] if i["reasons"][0] not in DECISION_KINDS and i["task"] not in decided]
+    suggest = ("human", "paused", "next")
+    repos = [r[0] for r in con.execute("SELECT DISTINCT repo FROM plans WHERE status='active' AND repo IS NOT NULL "
+                                       "ORDER BY repo")]
+    return {"now": fmt_ts(now()), "project": project or "ALL",
+            "urgent": [i for i in todo if i["reasons"][0] not in suggest],
+            "suggested": [i for i in todo if i["reasons"][0] in suggest],
+            "decisions": decisions, "priority_plans": o["priority_plans"], "running": o["longest_running"],
+            "done_today": o["kpi"]["done_today"],
+            "projects": [{"name": n, "path": _repo_path(con, n)} for n in repos if not project or n == project],
+            "note": "waiting = số task đang chờ việc này. Danh sách tính từ trạng thái đã ghi: việc làm xong mà chưa đánh "
+                    "dấu vẫn hiện → đối chiếu thực tế, đề xuất, user chốt rồi mới ghi (task_batch)."}
+
+
+PLAN_ORDER = ("overdue", "due_soon", "stuck", "human", "finishing")
+
+
+def priority_plans(con, rows, cls, attention, min_held=2, max_finishing=3) -> list[dict]:
+    """Plan nên xử lý trước, tính từ trạng thái hiện tại; plan không có lý do nào thì không vào danh sách. Lý do:
+    overdue (plan / task quá hạn) · due_soon (hạn ≤ DUE_SOON_H) · stuck (có việc bị chặn, lỗi, cần chốt, im lặng) ·
+    human (việc của Người đã tới lượt đang giữ chân task khác) · finishing (còn ≤ 2 việc, đã xong ≥ 80%).
+    held = số task phải chờ các việc kẹt / việc của Người đó; stuck / human chỉ tính khi held ≥ min_held (kẹt lẻ đã có
+    ở Cần quyết), finishing lấy tối đa max_finishing plan — danh sách phải chọn lọc mới có ích. Xếp: gấp về hạn trước, rồi held nhiều, rồi sắp xong."""
+    ts_now = now()
+    att: dict[str, dict[str, set]] = {}
+    for a in attention:  # theo mục Cần chú ý: mục đã ẩn / đang hẹn nhắc lại thì không tính
+        kind = "overdue" if a["kind"] == "overdue" else "stuck" if a["kind"] in ("custom", "failed", "blocked", "stale") \
+            else None
+        if kind and a.get("plan"):
+            att.setdefault(a["plan"], {}).setdefault(kind, set()).add(a.get("task") or a["id"])
+    by: dict[int, list] = {}
+    for r in rows:
+        by.setdefault(r["plan_id"], []).append(r)
+    out = []
+    for p, rs in by.items():
+        open_ = [r for r in rs if r["status"] not in CLOSED]
+        if not open_:
+            continue
+        a = att.get(f"P{p}", {})
+        plan_due = con.execute("SELECT due_at FROM plans WHERE id=?", (p,)).fetchone()[0]
+        dues = [d for d in [plan_due] + [_eff_due(con, r)[0] for r in open_] if d is not None and d >= ts_now]
+        blockers = {t for t in a.get("stuck", ()) if t.startswith("T")}
+        human = {f"T{r['id']}": _downstream(con, r["id"]) for r in open_
+                 if r["assignee"] == "human" and cls[r["id"]] == "ready"}
+        human = {t: d for t, d in human.items() if d and t not in blockers}
+        held: set[int] = set().union(*(_downstream(con, tid(t)) for t in blockers), *human.values())
+        done = len(rs) - len(open_)
+        n = {"overdue": len(a.get("overdue", ())) or int(plan_due is not None and plan_due < ts_now),
+             "due_soon": sum(1 for d in dues if d - ts_now <= DUE_SOON_H * 3600),
+             "stuck": len(a.get("stuck", ())), "human": len(human),
+             "finishing": len(open_) if len(open_) <= 2 and done >= 0.8 * len(rs) else 0}
+        reasons = [k for k in PLAN_ORDER if n[k] and (k not in ("stuck", "human") or len(held) >= min_held)]
+        if reasons:
+            out.append({"plan": f"P{p}", "title": rs[0]["plan_title"], "done": done, "total": len(rs),
+                        "reasons": reasons, "n": n, "held": len(held), "due": fmt_due(min(dues)) if dues else None})
+    tier = {"overdue": 0, "due_soon": 1, "stuck": 2, "human": 2, "finishing": 3}
+    out.sort(key=lambda x: (tier[x["reasons"][0]], -x["held"], -x["n"]["overdue"],
+                            x["total"] - x["done"], pid(x["plan"])))
+    skip = [x for x in out if x["reasons"][0] == "finishing"][max_finishing:]
+    return [x for x in out if x not in skip]
 
 
 def _overview_attention(con, plan_id, project) -> list[dict]:

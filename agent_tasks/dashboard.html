@@ -77,6 +77,32 @@ aside h2,.panel h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;
 .chart td.n,.ovt td.n{text-align:right;font-variant-numeric:tabular-nums}
 #tip{position:fixed;pointer-events:none;background:#1d2433;color:#fff;font-size:12px;padding:6px 8px;border-radius:6px;display:none;z-index:20;max-width:260px;line-height:1.4}
 .empty{color:var(--mut);padding:24px 0;text-align:center}
+/* Tổng quan: hàng "hiện tại" = hai cột xếp độc lập (khung ngắn không bị kéo cao theo khung dài) */
+.ovnow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-bottom:14px;align-items:start}
+.ovnow>div{display:grid;gap:14px;min-width:0}
+.ovper{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:4px 0 10px}.ovper h2{font-size:14px;margin:0}
+.ovnow .chart{padding:14px 16px}.ovnow h2{font-size:14px;display:flex;align-items:baseline;gap:8px;margin-bottom:6px}
+.ovnow h2 .muted{font-weight:400;font-size:12px}#tdSub{margin-left:auto}
+.td h3{font-size:12px;color:var(--mut);margin:14px 0 2px;font-weight:600}.td h3:first-child{margin-top:0}
+/* Một việc = một dòng: mã · tiêu đề (cắt …) · số task đang chờ · nhãn */
+.td ul{list-style:none;margin:0;padding:0}.td li+li{border-top:1px solid #eef0f4}
+.tr{display:grid;grid-template-columns:42px minmax(0,1fr) auto auto;gap:8px;align-items:center;min-height:34px;cursor:pointer;border-radius:5px}
+.tr:hover .tt{color:var(--blue)}.tr .id{color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums}
+.tr .tt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tr .mt{color:var(--mut);font-size:12px;white-space:nowrap}
+.tr .tag{margin:0;font-size:11.5px;line-height:18px;padding:0 8px;white-space:nowrap}
+.tr .xp{border:0;background:none;color:var(--mut);cursor:pointer;width:26px;height:26px;border-radius:5px;padding:0;transition:transform .15s}
+.tr .xp:hover{background:#eef0f4;color:var(--ink)}.tr .xp[aria-expanded=true]{transform:rotate(90deg)}
+.pg{display:inline-flex;align-items:center;gap:7px}.pg i{width:56px;height:5px;border-radius:3px;background:#e8ebf0;overflow:hidden}.pg i b{display:block;height:100%;background:var(--green)}
+.rvb{border:1px solid var(--blue);background:#fff;color:var(--blue);border-radius:6px;padding:3px 11px;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}.rvb:hover{background:#eef4ff}
+#rvDlg{border:0;border-radius:10px;padding:20px 22px;width:min(560px,calc(100vw - 32px));color:var(--ink);box-shadow:0 12px 40px #0003}#rvDlg::backdrop{background:#1d243366}
+#rvDlg h2{margin:0 0 6px;font-size:16px}#rvDlg p{margin:0 0 12px;color:var(--mut)}#rvDlg textarea{width:100%;height:96px;padding:9px 11px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font:inherit;color:var(--ink);resize:vertical}
+#rvDlg ol{margin:12px 0 16px;padding-left:20px}#rvDlg li{margin:3px 0}#rvDlg .bt{display:flex;flex-wrap:wrap;gap:8px}#rvDlg .bt>*{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:6px;padding:7px 13px;font:inherit;cursor:pointer;text-decoration:none}
+#rvDlg .bt>.pri{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600}#rvDlg .bt>:last-child{margin-left:auto}
+.qd .tr{grid-template-columns:42px minmax(0,1fr) auto auto 26px}
+.qx{margin:0 0 10px 50px;font-size:12.5px}.qx dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0 0 8px}.qx dt{color:var(--mut)}.qx dd{margin:0;overflow-wrap:anywhere}
+@media(prefers-reduced-motion:reduce){.tr .xp{transition:none}}
+.more{border:0;background:none;color:var(--blue);cursor:pointer;padding:5px 0;font:inherit;font-size:12px}
+@media(max-width:1000px){.ovnow{grid-template-columns:minmax(0,1fr)}}
 #logView{padding:14px 16px;display:none}
 .pager{display:flex;gap:6px;align-items:center;justify-content:flex-end;margin:10px 0 0;color:var(--mut);font-size:12px}
 .pager button{padding:3px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer;color:var(--ink)}
@@ -254,18 +280,25 @@ ul.al{list-style:none;padding:0;margin:0}.al>li{border:1px solid var(--line);bor
 <div class="content">
 <section id="ovView">
   <div class="tiles" id="tiles"></div>
+  <div class="ovper"><h2 data-i18n>Số liệu theo thời gian</h2><div class="tabs" id="ovRange"><button data-d="3" data-i18n>3 ngày</button><button data-d="7" data-i18n>1 tuần</button><button data-d="30" data-i18n>1 tháng</button><button data-d="0" data-i18n>Toàn bộ</button></div><span class="muted" id="perSub"></span></div>
   <div class="chart" style="margin-bottom:14px"><h2 data-i18n>Phân bổ trạng thái</h2><div class="sub" id="stSub"></div><div class="legend" id="stLeg"></div><div id="stBar"></div></div>
   <div class="grid2">
     <div class="chart"><h2 data-i18n>Burn-up: xong so với tổng phạm vi</h2><div class="sub" data-i18n>Số task lá luỹ kế theo ngày</div><div class="legend" id="buLeg"></div><div id="buChart"></div><details><summary data-i18n>Bảng số liệu</summary><div id="buTbl"></div></details></div>
-    <div class="chart"><h2 data-i18n>Task xong mỗi ngày</h2><div class="sub" id="thSub">14 ngày gần nhất</div><div id="thChart"></div><details><summary data-i18n>Bảng số liệu</summary><div id="thTbl"></div></details></div>
+    <div class="chart"><h2 data-i18n>Task xong mỗi ngày</h2><div class="sub" id="thSub"></div><div id="thChart"></div><details><summary data-i18n>Bảng số liệu</summary><div id="thTbl"></div></details></div>
   </div>
   <div class="grid2">
     <div class="chart"><h2 data-i18n>Theo plan</h2><div class="sub" data-i18n>Số task lá theo trạng thái</div><div id="byPlan"></div></div>
     <div class="chart"><h2 data-i18n>Theo project</h2><div class="sub" data-i18n>Số task lá theo trạng thái</div><div id="byRepo"></div></div>
   </div>
-  <div class="grid2">
-    <div class="chart"><h2 data-i18n>Cần quyết</h2><div class="sub" data-i18n>Bị chặn, lỗi, tạm dừng, im lặng quá lâu</div><ul class="al" id="ovAtt"></ul></div>
-    <div class="chart"><h2 data-i18n>Đang chạy lâu nhất</h2><div class="sub" id="ownSub"></div><div id="ovLong"></div></div>
+  <div class="ovnow">
+    <div>
+      <div class="chart" id="ppBox"><h2><span data-i18n>Plan cần ưu tiên</span><span class="muted" id="ppN"></span></h2><div class="td" id="ovPlans"></div></div>
+      <div class="chart"><h2><span data-i18n>Cần quyết</span><span class="muted" id="qdN"></span></h2><div class="td qd" id="ovAtt"></div></div>
+    </div>
+    <div>
+      <div class="chart"><h2><span data-i18n>Việc cần làm hôm nay</span><span class="muted" id="tdN"></span><span class="muted" id="tdSub"></span><button class="rvb" onclick="rvOpen()" data-i18n>Rà soát hôm nay</button></h2><div class="td" id="ovToday"></div></div>
+      <div class="chart" id="runBox"><h2><span data-i18n>Đang chạy lâu nhất</span><span class="muted" id="runN"></span></h2><div class="td" id="ovLong"></div></div>
+    </div>
   </div>
 </section>
 <section id="logView">
@@ -298,6 +331,11 @@ ul.al{list-style:none;padding:0;margin:0}.al>li{border:1px solid var(--line);bor
 </main>
 </div></div>
 <div class="panel" id="panel"></div>
+<dialog id="rvDlg" aria-labelledby="rvT"><h2 id="rvT" data-i18n>Rà soát hôm nay bằng AI</h2>
+ <p data-i18n>AI đối chiếu danh sách này với tình hình thực tế, rồi đề xuất việc cần làm hôm nay và task cần cập nhật.</p>
+ <textarea id="rvP" aria-labelledby="rvT"></textarea>
+ <ol><li data-i18n>Bấm một nút bên dưới: câu lệnh được điền sẵn trong Claude Code, hoặc copy rồi dán vào phiên đang mở.</li><li data-i18n>Bấm Enter để gửi.</li><li data-i18n>Đọc đề xuất và trả lời đồng ý. AI chỉ đổi task sau khi bạn chốt, dashboard tự cập nhật theo.</li></ol>
+ <div class="bt"><button class="pri" id="rvC" onclick="rvCopy(this)" data-i18n>Copy câu lệnh</button><a id="rvV" data-i18n>Mở trong VS Code</a><a id="rvK" data-i18n>Mở trong terminal</a><button onclick="$('#rvDlg').close()" data-i18n>Đóng</button></div></dialog>
 <script>
 /* ───────── Song ngữ: chuỗi gốc tiếng Việt, EN[vi] = bản tiếng Anh ───────── */
 const EN={'Tổng quan':'Overview','Bảng task':'Task board','Nhật ký':'Log','hiện task xong':'show done tasks',
@@ -328,6 +366,15 @@ const EN={'Tổng quan':'Overview','Bảng task':'Task board','Nhật ký':'Log'
  'mục nữa — xem tab Bảng task':'more — see the Task board tab','Theo người làm:':'By owner:','Không có task đang chạy':'No tasks running',
  'Người làm':'Owner','Đã chạy':'Running for','Im lặng':'Silent','Copy cho agent':'Copy for agent','Đã copy':'Copied',
  'Copy ID + tiêu đề task':'Copy task ID + title',
+ 'Việc cần làm hôm nay':"Today's to-do",'Số liệu theo thời gian':'Stats over time','3 ngày':'3 days','1 tuần':'1 week','1 tháng':'1 month','Toàn bộ':'All time',
+ 'Gấp hôm nay':'Urgent today','Nên làm tiếp':'Suggested next','Hôm nay không có việc nào cần chú ý':'Nothing needs attention today',
+ 'Đến hạn hôm nay':'Due today','Đến ngày bắt đầu':'Start date reached','Tới giờ hẹn':'Wake time reached','Việc của Người':'Human task','Giao agent':'Assign to agent',
+ 'Rà soát hôm nay':'Review today','Rà soát hôm nay bằng AI':'Review today with AI','Copy câu lệnh':'Copy prompt','Mở trong VS Code':'Open in VS Code','Mở trong terminal':'Open in terminal','Đóng':'Close',
+ 'AI đối chiếu danh sách này với tình hình thực tế, rồi đề xuất việc cần làm hôm nay và task cần cập nhật.':'The AI checks this list against reality, then suggests what to do today and which tasks to update.',
+ 'Bấm một nút bên dưới: câu lệnh được điền sẵn trong Claude Code, hoặc copy rồi dán vào phiên đang mở.':'Pick a button below: the prompt is pre-filled in Claude Code, or copy it and paste it into an open session.','Bấm Enter để gửi.':'Press Enter to send it.',
+ 'Đọc đề xuất và trả lời đồng ý. AI chỉ đổi task sau khi bạn chốt, dashboard tự cập nhật theo.':'Read the suggestions and reply to agree. Tasks change only after you confirm; the dashboard follows by itself.',
+ 'Plan cần ưu tiên':'Priority plans','Cập nhật':'Updated','việc chờ':'waiting','Lý do và việc cần làm':'Reason and what to do','Số task đang chờ việc này':'Tasks waiting on this','Thu gọn bớt':'Show less',
+ 'task có hoạt động':'tasks active','task mới':'new tasks',
  'Mọi người làm':'Any assignee','👤 Người':'👤 Human','🤖 AI Agent':'🤖 AI Agent','Người':'Human','AI Agent':'AI Agent',
  '👤 Việc của Người':'👤 Human tasks','Không có việc nào đang chờ Người':'Nothing waiting on a human',
  'Tài liệu liên quan':'Related documents','Nguồn plan':'Plan source','tài liệu':'docs',
@@ -759,7 +806,7 @@ function pdChg(){const d=$('#pdD').value,t=$('#pdT').value;pdSet(d?(t?d+' '+t:d)
 async function pdSave(){const p=$('#panel')._plan;if(!p||PD==null)return;
  const r=await fetch(`/api/plan/${p.id}/due`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({due:PD})});
  if(!r.ok){const j=await r.json().catch(()=>({}));$('#pdMsg').textContent=L('Lưu lỗi')+': '+(j.error||r.status);return}
- PD=null;renderP(p.id);load()}
+ PD=null;renderP(p.id);refresh()}
 async function copyPlan(ev,btn){ev.stopPropagation();const p=$('#panel')._plan;if(!p)return;
  const txt=`${p.id} — ${p.title}${p.repo?` (${p.repo})`:''}${p.source?`\n${L('Nguồn plan')}: ${p.source}`:''}`;
  try{await navigator.clipboard.writeText(txt)}catch(_){const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}
@@ -784,7 +831,7 @@ async function drSave(){if(!drDirty())return;const id=DR.id,d=DR,note=(d.note||'
   const why=d.status&&d.status!=='todo';if(d.status)await J('status',{status:d.status,reason:why?note||null:null});
   if(note&&!why)await J('note',{message:note})}
  catch(e){drBar(L('Lưu lỗi')+': '+e.message,1);load();return}
- DR={id};load()}
+ DR={id};refresh()}
 async function renderT(id){const t=await (await fetch('/api/task/'+id)).json();TK[t.id]=t;if(!DR||DR.id!==t.id)DR={id:t.id};if(openTask===t.id)paintT(t)}
 function paintT(t){const P=$('#panel');P.classList.add('open');
  const V=k=>k in DR?DR[k]:drOrig(t,k),C=k=>k in DR?'chg':'',st=V('start'),due=V('due'),dD=due.slice(0,10),dT=due.length>10?due.slice(11,16):'',
@@ -924,7 +971,7 @@ function alHtml(items,max){const it=max?items.slice(0,max):items;
  return it.map(a=>{if(a.vars&&AUTO_T[lang][a.kind])[a.what,a.why,a.action]=AUTO_T[lang][a.kind](a.vars);
   else if(a.what_vars&&AUTO_T[lang][a.kind])a.what=AUTO_T[lang][a.kind](a.what_vars)[0];const [n,c]=AK[a.kind]||[a.kind,''],auto=a.id.startsWith('auto:');
   const P=a.plan?PLANS.find(p=>p.id===a.plan):null,pl=a.plan?`<span class="tag xpl" style="cursor:pointer" onclick="openP('${a.plan}')" title="${esc(P?P.id+' '+P.title+(P.repo?' · '+P.repo:''):a.plan)}">${a.plan}</span>`:'';
-  return `<li class="k-${a.kind}"><div class=h><span class="tag ${c}">${L(n)}</span>${pl}${a.task?`<a onclick="setTab('board');openT('${a.task}')">${a.task}</a>`:''}<span class="muted">${a.since||''}</span>
+  return `<li class="k-${a.kind}"><div class=h><span class="tag ${c}">${L(n)}</span>${pl}${a.task?`<a onclick="openT('${a.task}')">${a.task}</a>`:''}<span class="muted">${a.since||''}</span>
   <button class="alx sp" onclick="resolveAl('${esc(a.id)}')" title="${esc(L(auto?'Ẩn đến khi có diễn biến mới':'Đánh dấu đã xử lý / hết hiệu lực'))}">${auto?L('Ẩn'):'✓ '+L('Đã xử lý')}</button></div>
   <div class=r><b>${L('Cái gì?')}</b><span>${esc(a.what)}</span></div><div class=r><b>${L('Tại sao?')}</b><span>${esc(a.why)}</span></div><div class=r><b>${L('Cần làm gì?')}</b><span>${esc(a.action)}</span></div></li>`}).join('')}
 function resolveAl(id){post('/api/alert/resolve',{id}).then(()=>{if(tab==='ov')loadOverview()})}
@@ -993,7 +1040,7 @@ function stackRow(counts,total,w,h,y,label){const segs=ST.filter(([k])=>counts[k
 
 function stBar(d){const c=d.status_counts,t=Object.values(c).reduce((a,b)=>a+b,0);
  $('#stLeg').innerHTML=legend(ST.filter(([k])=>c[k]).map(([k,n,col])=>[k,`${L(n)} ${c[k]}`,col]));
- $('#stSub').textContent=t?`${t} ${L('task lá')} · ${d.kpi.pct_done}% ${L('xong')}`:'';
+ $('#stSub').textContent=t?`${t} ${L('task lá')} · ${Math.round(100*(c.done||0)/t)}% ${L('xong')}`:'';
  if(!t){$('#stBar').innerHTML=`<div class=empty>${L('Chưa có task')}</div>`;return}
  $('#stBar').innerHTML=`<svg viewBox="0 0 1000 26" preserveAspectRatio="none" style="height:26px">${stackRow(c,t,1000,26,0)}</svg>`}
 
@@ -1024,22 +1071,78 @@ function lineChart(d){const pts=d.burnup;if(!pts.length||!pts[pts.length-1].scop
  ov.onmouseleave=()=>{xh.style.display='none';hideTip()};
  $('#buTbl').innerHTML=`<table><tr><th>${L('Ngày')}</th><th>${L('Xong')}</th><th>${L('Phạm vi')}</th></tr>`+pts.slice().reverse().map(p=>`<tr><td>${p.day}</td><td class=n>${p.done}</td><td class=n>${p.scope}</td></tr>`).join('')+'</table>'}
 
-function barChart(d){const pts=d.throughput,W=560,H=190,ML=30,R=8,T=14,B=24,iw=W-ML-R,ih=H-T-B;
+// Kỳ dài hơn 45 ngày: gộp 7 ngày thành 1 cột (tính lùi từ hôm nay), nhãn = ngày đầu của tuần
+function weekly(p){const o=[];for(let e=p.length;e>0;e-=7){const c=p.slice(Math.max(0,e-7),e);o.unshift({day:c[0].day,done:c.reduce((a,x)=>a+x.done,0),started:c.reduce((a,x)=>a+x.started,0)})}return o}
+function barChart(d){const nd=d.throughput.length,pts=nd>45?weekly(d.throughput):d.throughput,W=560,H=190,ML=30,R=8,T=14,B=24,iw=W-ML-R,ih=H-T-B;
  const tot=pts.reduce((a,p)=>a+p.done,0),ax=niceAxis(Math.max(...pts.map(p=>p.done))),max=ax.max;
- $('#thSub').textContent=lang==='en'?`Last ${pts.length} days · ${tot} tasks done · avg ${(tot/pts.length).toFixed(1)}/day`:`${pts.length} ngày gần nhất · ${tot} task xong · TB ${(tot/pts.length).toFixed(1)}/ngày`;
- const bw=iw/pts.length,Y=v=>T+ih-ih*v/max;let g='';
+ $('#thSub').textContent=lang==='en'?`Last ${nd} days · ${tot} tasks done · avg ${(tot/nd).toFixed(1)}/day${nd>45?' · one bar per week':''}`:`${nd} ngày gần nhất · ${tot} task xong · TB ${(tot/nd).toFixed(1)}/ngày${nd>45?' · mỗi cột 1 tuần':''}`;
+ const bw=iw/pts.length,ls=Math.ceil(pts.length/8),Y=v=>T+ih-ih*v/max;let g='';
  for(let k=0;k<=ax.n;k++){const v=max*k/ax.n,y=Y(v);g+=`<line x1="${ML}" x2="${W-R}" y1="${y}" y2="${y}" stroke="#eceef2"/><text x="${ML-6}" y="${y+4}" text-anchor="end">${Math.round(v)}</text>`}
  const best=pts.reduce((a,p,i)=>p.done>pts[a].done?i:a,0);
- pts.forEach((p,i)=>{const x=ML+i*bw+bw*.2,w=bw*.6,h=ih*p.done/max;
-  if(p.done)g+=`<path d="M${x},${T+ih} v${-(h-4)} q0,-4 4,-4 h${w-8} q4,0 4,4 v${h-4} z" fill="#257de0"/>`;
+ pts.forEach((p,i)=>{const x=ML+i*bw+bw*.2,w=bw*.6,h=ih*p.done/max,q=Math.min(4,w/2,h);
+  if(p.done)g+=`<path d="M${x},${T+ih} v${-(h-q)} q0,${-q} ${q},${-q} h${w-2*q} q${q},0 ${q},${q} v${h-q} z" fill="#257de0"/>`;
   if(i===best&&p.done)g+=`<text x="${x+w/2}" y="${Y(p.done)-4}" text-anchor="middle" class=lbl>${p.done}</text>`;
   g+=`<rect x="${ML+i*bw}" y="${T}" width="${bw}" height="${ih}" fill="transparent" data-tip="<b>${dd(p.day)}</b><br>${L('Xong')}: ${p.done}<br>${L('Bắt đầu')}: ${p.started}"/>`;
-  if(i%2===pts.length%2||pts.length<=8)g+=`<text x="${ML+i*bw+bw/2}" y="${H-6}" text-anchor="middle">${dd(p.day)}</text>`});
+  if((pts.length-1-i)%ls===0)g+=`<text x="${ML+i*bw+bw/2}" y="${H-6}" text-anchor="middle">${dd(p.day)}</text>`});
  g+=`<line x1="${ML}" x2="${W-R}" y1="${T+ih}" y2="${T+ih}" stroke="#c9ced8"/>`;
  $('#thChart').innerHTML=`<svg viewBox="0 0 ${W} ${H}">${g}</svg>`;
  $('#thTbl').innerHTML=`<table><tr><th>${L('Ngày')}</th><th>${L('Xong')}</th><th>${L('Bắt đầu')}</th></tr>`+pts.slice().reverse().map(p=>`<tr><td>${p.day}</td><td class=n>${p.done}</td><td class=n>${p.started}</td></tr>`).join('')+'</table>'}
 
-async function loadOverview(){const d=await (await fetch('/api/overview'+(plan?'?plan='+plan:proj?'?project='+encodeURIComponent(proj):''))).json();const k=d.kpi;
+/* Khoảng thời gian: chỉ áp cho phần số liệu; việc hôm nay / cần quyết / đang chạy luôn là hiện tại */
+let ovDays=['3','7','30','0'].includes(localStorage.getItem('atOvDays'))?localStorage.getItem('atOvDays'):'7',ovSeq=0;
+function rangeBtn(){document.querySelectorAll('#ovRange button').forEach(b=>b.classList.toggle('on',b.dataset.d===ovDays))}
+document.querySelectorAll('#ovRange button').forEach(b=>b.onclick=()=>{ovDays=b.dataset.d;localStorage.setItem('atOvDays',ovDays);rangeBtn();loadOverview()});rangeBtn();
+/* Danh sách dài: hiện vài mục đầu, bấm để mở hết (giữ trạng thái mở qua các lần tự tải lại) */
+const OPENED={};let OVD=null;
+function moreBtn(k,n,max){return n>max?`<button class=more onclick="OPENED['${k}']=!OPENED['${k}'];paintNow(OVD)">${OPENED[k]?L('Thu gọn bớt'):lang==='en'?`Show ${n-max} more`:`Xem thêm ${n-max} mục`}</button>`:''}
+const TDK={overdue:['Quá hạn','err'],due_today:['Đến hạn hôm nay','warn'],follow_up:['Nhắc lại','blue'],start:['Đến ngày bắt đầu','blue'],woke:['Tới giờ hẹn','blue'],
+ custom:['Chốt','blue'],failed:['Lỗi','err'],blocked:['Bị chặn','warn'],stale:['Im lặng','err'],human:['Việc của Người',''],paused:['Tạm dừng','warn'],next:['Giao agent','']};
+const QK=['custom','failed','blocked','stale']; // cột Cần quyết; các lý do còn lại nằm ở Việc cần làm hôm nay → mỗi task chỉ hiện một chỗ
+const lateTag=d=>{const n=Math.max(1,Math.floor(d));return `<span class="tag err">${lang==='en'?`${n}d late`:`Trễ ${n} ngày`}</span>`};
+const blk=n=>`<span class=mt${n?` title="${esc(L('Số task đang chờ việc này'))}: ${n}"`:''}>${n?`${n} ${L('việc chờ')}`:''}</span>`;
+const goT=x=>x.task?`openT('${x.task}')`:x.plan?`openP('${x.plan}')`:'';
+function row(x,title,mid,tag,extra){return `<div class=tr onclick="${goT(x)}" title="${esc((x.plan?x.plan+' · ':'')+title)}"><span class=id>${x.task||x.plan||''}</span><span class=tt>${esc(title)}</span>${mid}${tag||'<span></span>'}${extra||''}</div>`}
+/* Rà soát hôm nay: copy câu lệnh, hoặc mở Claude Code qua link chính thức (chỉ điền sẵn, người dùng tự bấm Enter) */
+let rvCwd='';
+function rvLinks(){const q=encodeURIComponent($('#rvP').value);$('#rvV').href='vscode://anthropic.claude-code/open?prompt='+q;
+ $('#rvK').href='claude-cli://open?q='+q+(rvCwd?'&cwd='+encodeURIComponent(rvCwd):'')}
+async function rvOpen(){const P=plan&&PLANS.find(p=>p.id===plan),pj=proj||(P&&P.repo)||'';
+ $('#rvP').value=lang==='en'?`Review today for ${pj?`project ${pj}`:'all projects'}: use the agent_tasks "today" tool, check the list against reality, then tell me what to do today and propose task updates. Do not change any task until I agree.`
+  :`Rà soát hôm nay cho ${pj?`project ${pj}`:'tất cả project'}: dùng tool today của agent_tasks, đối chiếu danh sách với thực tế, rồi lên list việc cần làm hôm nay và đề xuất cập nhật task. Chưa đổi task nào khi tôi chưa đồng ý.`;
+ rvCwd='';rvLinks();$('#rvDlg').showModal();
+ try{rvCwd=(await (await fetch('/api/review'+(pj?'?project='+encodeURIComponent(pj):''))).json()).cwd||'';rvLinks()}catch(_){}}
+async function rvCopy(b){const t=$('#rvP');try{await navigator.clipboard.writeText(t.value)}catch(_){t.select();document.execCommand('copy')}
+ b.textContent='✓ '+L('Đã copy');clearTimeout(b._t);b._t=setTimeout(()=>{b.textContent=L('Copy câu lệnh')},1600)}
+$('#rvP').oninput=rvLinks;$('#rvDlg').onclick=e=>{if(e.target.id==='rvDlg')e.target.close()};
+// Nhãn lý do của plan ưu tiên (lý do gấp nhất; đủ mọi lý do ở tooltip)
+function ppTag(x,r){const n=x.n[r],en=lang==='en',h=x.held;return{
+ overdue:[en?`${n} overdue`:`${n} việc trễ`,'err'],due_soon:[`${L('Hạn')} ${x.due||''}`,'warn'],
+ stuck:[h?(en?`stuck, ${h} waiting`:`Kẹt, ${h} việc chờ`):(en?`${n} stuck`:`${n} việc kẹt`),'warn'],
+ human:[en?`needs you, ${h} waiting`:`Chờ bạn, ${h} việc chờ`,'blue'],finishing:[en?`${n} left`:`Còn ${n} việc`,'ok']}[r]}
+function qTog(el){const k='q'+el.dataset.id;OPENED[k]=!OPENED[k];paintNow(OVD)}
+function paintNow(d){const TM=5,days={},tdBy={},QO=a=>a.kind==='custom'?0:1,UN=a=>(tdBy[a.task]||{}).unlocks||0;
+ d.attention.forEach(a=>{if(a.kind==='overdue'&&a.vars)days[a.task]=a.vars.days});d.today.forEach(x=>{if(x.task)tdBy[x.task]=x});
+ const at=d.attention.filter(a=>QK.includes(a.kind)).sort((a,b)=>(days[b.task]?1:0)-(days[a.task]?1:0)||QO(a)-QO(b)||UN(b)-UN(a)),inQ=new Set(at.map(a=>a.task).filter(Boolean));
+ const td=d.today.filter(x=>!QK.includes(x.reasons[0])&&!inQ.has(x.task));
+ $('#tdN').textContent=td.length||'';$('#qdN').textContent=at.length||'';
+ $('#tdSub').textContent=`${L('Cập nhật')} ${new Date().toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'})}`;
+ const G=[['Gấp hôm nay',['overdue','due_today','follow_up','start','woke']],['Nên làm tiếp',['human','paused','next']]];
+ $('#ovToday').innerHTML=td.length?G.map(([n,ks],i)=>{const it=td.filter(x=>ks.includes(x.reasons[0])),k='td'+i;
+  return it.length?`<h3>${L(n)}</h3><ul>${(OPENED[k]?it:it.slice(0,TM)).map(x=>{const r=x.reasons[0];
+   return `<li>${row(x,x.title,blk(x.unlocks),r==='overdue'&&days[x.task]!=null?lateTag(days[x.task]):r==='human'?'':`<span class="tag ${TDK[r][1]}">${L(TDK[r][0])}</span>`)}</li>`}).join('')}</ul>${moreBtn(k,it.length,TM)}`:''}).join(''):`<div class=empty>${L('Hôm nay không có việc nào cần chú ý')}</div>`;
+ $('#ovAtt').innerHTML=at.length?`<ul>${(OPENED.att?at:at.slice(0,TM)).map(a=>{const auto=a.id.startsWith('auto:'),o=!!OPENED['q'+a.id];let w=[a.what,a.why,a.action];
+   if(a.vars&&AUTO_T[lang][a.kind])w=AUTO_T[lang][a.kind](a.vars);
+   const title=a.kind==='custom'?a.what:a.title||a.what,t=a.task&&tdBy[a.task];
+   return `<li>${row(a,title,blk(t?t.unlocks:0),days[a.task]!=null?lateTag(days[a.task]):`<span class="tag ${TDK[a.kind][1]}">${L(TDK[a.kind][0])}</span>`,
+     `<button class=xp data-id="${esc(a.id)}" onclick="event.stopPropagation();qTog(this)" aria-expanded=${o} aria-label="${esc(L('Lý do và việc cần làm'))}" title="${esc(L('Lý do và việc cần làm'))}">▸</button>`)}
+    ${o?`<div class=qx><dl><dt>${L('Tại sao?')}</dt><dd>${esc(w[1])}</dd><dt>${L('Cần làm gì?')}</dt><dd>${esc(w[2])}</dd></dl><button class=alx data-id="${esc(a.id)}" onclick="resolveAl(this.dataset.id)" title="${esc(L(auto?'Ẩn đến khi có diễn biến mới':'Đánh dấu đã xử lý / hết hiệu lực'))}">${auto?L('Ẩn'):'✓ '+L('Đã xử lý')}</button></div>`:''}</li>`}).join('')}</ul>${moreBtn('att',at.length,TM)}`:`<div class=empty>${L('Không có việc cần quyết')}</div>`;
+ const pp=d.priority_plans||[];$('#ppBox').style.display=pp.length?'':'none';$('#ppN').textContent=pp.length||'';
+ $('#ovPlans').innerHTML=`<ul>${(OPENED.pp?pp:pp.slice(0,TM)).map(x=>{const [t,c]=ppTag(x,x.reasons[0]);
+  return `<li>${row({plan:x.plan},x.title,`<span class="mt pg" title="${L('xong')} ${x.done}/${x.total}"><i><b style="width:${Math.round(100*x.done/x.total)}%"></b></i>${x.done}/${x.total}</span>`,`<span class="tag ${c}" title="${esc(x.reasons.map(r=>ppTag(x,r)[0]).join(' · '))}">${esc(t)}</span>`)}</li>`}).join('')}</ul>${moreBtn('pp',pp.length,TM)}`;
+ const run=d.longest_running;$('#runBox').style.display=run.length?'':'none';$('#runN').textContent=d.kpi.in_progress||'';
+ const dur=m=>m<60?m+' '+L('phút'):(m/60).toFixed(m<600?1:0)+' '+L('giờ');
+ $('#ovLong').innerHTML=`<ul>${run.map(t=>`<li>${row({task:t.id},t.title,`<span class=mt>${esc(t.owner||'-')} · ${dur(Math.round(t.hours*60))} · ${t.progress}%</span>`,t.silent_min>=30?`<span class="tag err">${L('Im lặng')} ${dur(t.silent_min)}</span>`:'')}</li>`).join('')}</ul>`}
+async function loadOverview(){const seq=++ovSeq,d=await (await fetch('/api/overview?days='+ovDays+(plan?'&plan='+plan:proj?'&project='+encodeURIComponent(proj):''))).json();if(seq!==ovSeq)return;OVD=d;const k=d.kpi,pr=d.period;
  const h=v=>v==null?'—':v<1?Math.round(v*60)+' '+L('phút'):v+' '+L('giờ');
  $('#tiles').innerHTML=
   tile(L('Hoàn thành'),k.pct_done+'%',`${k.done}/${k.total} ${L('task lá')}`,'hero')+
@@ -1049,19 +1152,16 @@ async function loadOverview(){const d=await (await fetch('/api/overview'+(plan?'
   tile(L('Bị chặn / Lỗi'),k.blocked_failed,L(k.blocked_failed?'Cần quyết':'không có'),'', k.blocked_failed?'<span style="color:#dc3c3d">●</span>':'')+
   tile(L('Tạm dừng'),k.paused,L(k.paused?'cần giao lại':'không có'),'',k.paused?'<span style="color:#f18a59">●</span>':'')+
   tile(L('Quá hạn'),k.overdue,`${k.due_soon} ${L('sắp đến hạn (≤ 2 ngày)')}`,'',k.overdue?'<span style="color:#dc3c3d">●</span>':'')+
-  tile(L('Xong hôm nay'),k.done_today,'')+
-  tile(L('Thời gian làm 1 task'),h(k.cycle_median_h),k.cycle_p90_h!=null?L('trung vị · p90')+' '+h(k.cycle_p90_h):L('chưa có task xong'));
+  tile(L('Xong hôm nay'),k.done_today,'');
+ $('#perSub').textContent=`${pr.active} ${L('task có hoạt động')} · ${pr.created} ${L('task mới')} · ${pr.done} ${L('task xong')}`+(pr.cycle_median_h!=null?` · ${L('Thời gian làm 1 task')}: ${h(pr.cycle_median_h)} (${L('trung vị · p90')} ${h(pr.cycle_p90_h)})`:'');
  stBar(d);lineChart(d);barChart(d);hbars($('#byPlan'),d.by_plan);hbars($('#byRepo'),d.by_repo);
- const at=d.attention;
- $('#ovAtt').innerHTML=at.length?alHtml(at,6)+(at.length>6?`<li class=muted style="border:0">+${at.length-6} ${L('mục nữa — xem tab Bảng task')}</li>`:''):`<li class=muted style="border:0;padding:0">${L('Không có việc cần quyết')}</li>`;
- const own=Object.entries(d.owners);$('#ownSub').textContent=own.length?L('Theo người làm:')+' '+own.map(([o,n])=>`${o} ${n}`).join(' · '):L('Không có task đang chạy');
- $('#ovLong').innerHTML=d.longest_running.length?`<table class=ovt><tr><th>${L('Task')}</th><th>${L('Người làm')}</th><th>${L('Đã chạy')}</th><th>${L('Im lặng')}</th><th>%</th></tr>`+d.longest_running.map(t=>`<tr style="cursor:pointer" onclick="setTab('board');openT('${t.id}')"><td><b>${t.id}</b> ${esc(t.title)}</td><td>${who(t)}${esc(t.owner||'-')}</td><td class=n>${t.hours} ${L('giờ')}</td><td class=n>${t.silent_min>=90?(t.silent_min/60).toFixed(1)+' '+L('giờ'):t.silent_min+' '+L('phút')}</td><td class=n>${t.progress}</td></tr>`).join('')+'</table>':'<div class=empty>—</div>'}
+ paintNow(d);}
 async function refresh(){await load();if(tab==='ov')await loadOverview();else if(tab==='log')await loadLog()}
 $('#showDone').onchange=load;
 $('#tq').oninput=e=>{tq=e.target.value.trim().toLowerCase();$('#tqBox').classList.toggle('has',!!tq);load()};
 $('#tq').onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();clearTq();e.target.blur()}
  else if(e.key==='Enter'&&bview==='map'&&mapQSel){$('#mapBox').classList.add('withpanel');openT(mapQSel);setTimeout(()=>mapScrollTo(mapQSel,'smooth'),50)}};
-document.addEventListener('keydown',e=>{if(e.key==='/'&&!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)){e.preventDefault();if(tab!=='board')setTab('board');$('#tq').focus()}});$('#who').onchange=load;applyLang();setBView(bview);setTab(tab);setInterval(refresh,5000);loadSys();setInterval(loadSys,60000);
+document.addEventListener('keydown',e=>{if(e.key==='/'&&!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)){e.preventDefault();if(tab!=='board')setTab('board');$('#tq').focus()}});$('#who').onchange=load;applyLang();setBView(bview);setTab(tab);let polling=false;setInterval(async()=>{if(polling)return;polling=true;try{await refresh()}catch(_){}finally{polling=false}},5000);loadSys();setInterval(loadSys,60000);
 </script>
 </body>
 </html>

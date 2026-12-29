@@ -31,6 +31,8 @@ QUY TẮC BẮT BUỘC khi làm việc thuộc một plan/task:
    làm liên tiếp các task, KHÔNG dừng hỏi giữa task; chỉ dừng ở điểm cần người → autopilot(action="stop", reason).
 8. User bảo "replan / rà soát plan / dọn plan" → plan_review (chỉ đọc) → cập nhật bối cảnh → đề xuất, user chốt →
    áp dụng bằng 1 task_batch.
+9. User bảo "rà soát hôm nay / hôm nay cần làm gì / việc cần làm hôm nay" → today (chỉ đọc, đúng danh sách trên
+   dashboard) → đối chiếu thực tế → đề xuất, user chốt → ghi bằng 1 task_batch.
 agent =nhãn người làm, ví dụ "main", "sub:<tên>".
 PHÂN BIỆT 2 nghĩa của "update/cập nhật":
 - "update version agent-tasks", "update/upgrade/cập nhật/nâng cấp agent-tasks" (tên phần mềm, không kèm mã task/plan), "cài bản mới agent-tasks",
@@ -421,6 +423,16 @@ def report(plan_id: str | None = None) -> dict:
     """Báo cáo điều phối: tổng số, %, đang chạy (stale), cần chú ý (mỗi mục what/why/action, id để
     alert_resolve), đợt song song tiếp."""
     return _run(core.report, plan_id)
+
+
+@mcp.tool()
+def today(repo: str | None = None) -> dict:
+    """VIỆC HÔM NAY (chỉ đọc): đúng các danh sách trên tab Tổng quan của dashboard, tính từ trạng thái hiện tại. Dùng khi
+    user nói "rà soát hôm nay", "hôm nay cần làm gì", "lên list việc hôm nay". repo = một project; bỏ trống = mọi project.
+    urgent (quá hạn, đến hạn, đến ngày nhắc/bắt đầu) · suggested (việc của Người đã tới lượt, task nên giao agent) ·
+    decisions (cần chốt / bị chặn / lỗi / im lặng: what, why, action, alert_id) · priority_plans · running ·
+    projects (đường dẫn repo để đối chiếu git / tài liệu)."""
+    return _run(core.today_brief, repo)
 
 
 @mcp.tool()

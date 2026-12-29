@@ -20,9 +20,9 @@ Dùng chung cho **nhiều project**, mỗi máy một DB và một dashboard.
 | Thành phần | File |
 |---|---|
 | Lõi + SQLite (WAL) | `agent_tasks/core.py` |
-| MCP stdio (28 tool) | `agent_tasks/server.py` |
+| MCP stdio (29 tool) | `agent_tasks/server.py` |
 | Hook ép quy trình | `agent_tasks/hooks.py` |
-| Dashboard: Tổng quan (KPI, burn-up, việc cần quyết), Bảng task dạng Cột / Sơ đồ / Gantt, Nhật ký; EN · VI | `agent_tasks/dashboard.py` + `dashboard.html` |
+| Dashboard: Tổng quan (việc cần làm hôm nay, việc cần quyết, KPI, burn-up theo khoảng thời gian), Bảng task dạng Cột / Sơ đồ / Gantt, Nhật ký; EN · VI | `agent_tasks/dashboard.py` + `dashboard.html` |
 | Skill quy trình | `skill/agent-tasks/SKILL.md` |
 | Cài đặt + quản lý project | `install.py` |
 

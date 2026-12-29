@@ -1,6 +1,6 @@
 ---
 name: agent-tasks
-description: Quy trình bắt buộc quản lý task qua MCP agent_tasks (mọi project đã bật agent_tasks — có khối [agent_tasks] đầu phiên) — lập plan từ research/plan thành task có phụ thuộc/task con/scope, chọn task chạy song song, nhận task, báo tiến độ ở mốc, kết thúc task, giao subagent, báo cáo; xem/tạo/đổi tên project, chuyển plan sang project khác. Dùng khi có plan/research cần triển khai, khi user nói "lên task", "chia task", "chạy song song", "chạy liên tục", "chạy hết plan", "autopilot", "làm task T..", "báo cáo tiến độ", "task nào tiếp", "replan", "rà soát plan", "plan cũ rồi", "dọn plan", "task kẹt lâu", hoặc trước khi bắt đầu sửa code thuộc một plan. Cũng dùng khi user nói "update version agent-tasks", "update/upgrade/cập nhật/nâng cấp agent-tasks" — đó là NÂNG CẤP PHẦN MỀM (gọi upgrade_software), không phải cập nhật trạng thái task.
+description: Quy trình bắt buộc quản lý task qua MCP agent_tasks (mọi project đã bật agent_tasks — có khối [agent_tasks] đầu phiên) — lập plan từ research/plan thành task có phụ thuộc/task con/scope, chọn task chạy song song, nhận task, báo tiến độ ở mốc, kết thúc task, giao subagent, báo cáo; xem/tạo/đổi tên project, chuyển plan sang project khác. Dùng khi có plan/research cần triển khai, khi user nói "lên task", "chia task", "chạy song song", "chạy liên tục", "chạy hết plan", "autopilot", "làm task T..", "báo cáo tiến độ", "task nào tiếp", "replan", "rà soát plan", "plan cũ rồi", "dọn plan", "task kẹt lâu", "rà soát hôm nay", "hôm nay cần làm gì", "lên list việc hôm nay", "rà soát tình trạng các project", "review today", hoặc trước khi bắt đầu sửa code thuộc một plan. Cũng dùng khi user nói "update version agent-tasks", "update/upgrade/cập nhật/nâng cấp agent-tasks" — đó là NÂNG CẤP PHẦN MỀM (gọi upgrade_software), không phải cập nhật trạng thái task.
 ---
 
 # agent-tasks
@@ -169,6 +169,28 @@ task_batch(atomic=true, replan={"plan_id": "P5", "rationale": "user chốt 23/12
 - `merge`: chỉ gộp task lá; phụ thuộc và task đang chờ chuyển sang `into`, task bị gộp → cancelled.
 - `supersede`: cấp plan (không cần `task_id`); `move_open=true` = chuyển mọi task mở, danh sách = chỉ những task đó,
   còn lại huỷ; plan cũ đóng + ghi `superseded_by`.
+
+## 2d. Rà soát hôm nay — đầu ngày, lên danh sách việc cần làm
+
+User nói "**rà soát hôm nay**", "hôm nay cần làm gì", "lên list việc hôm nay", "rà soát tình trạng các project", "review
+today" (dashboard có nút **Rà soát hôm nay** gửi đúng câu này) ⇒ không tự đổi task nào trước khi user chốt. Khác mục 2c:
+đây là việc của **hôm nay** trên mọi project; 2c là chỉnh lại cấu trúc một plan đã chạy lâu.
+
+1. **Lấy danh sách**: `today()` (mọi project) hoặc `today(repo="X")`. Đây là đúng danh sách trên dashboard — KHÔNG tự
+   dựng danh sách khác từ `plan_list` / `task_list`.
+2. **Đối chiếu thực tế** (chỉ đọc), ưu tiên `urgent`, `decisions`, rồi `waiting` cao; tối đa ~10 mục: `task_get(T)` xem
+   acceptance + diễn biến cuối; `git log` ở `projects[].path` theo scope từ `last_update` tới nay; file/tài liệu ở
+   `docs`. Tìm: đã làm xong mà chưa đánh dấu · hạn không còn đúng · điều kiện chặn đã hết · không còn cần. Việc diễn ra
+   ngoài máy (khách trả lời chưa, đã họp chưa) ⇒ không đoán, đưa vào câu hỏi cho user.
+3. **Trả lời user**, ngắn, đúng thứ tự này:
+   - **Hôm nay nên làm** — tối đa 7 việc, xếp theo mức gấp + số task đang chờ; mỗi dòng: mã, việc, vì sao hôm nay, ai làm
+     (user / agent). Còn lại chỉ nêu số lượng.
+   - **Đề xuất cập nhật** — bảng: task → đổi gì → bằng chứng (commit, file…). Không có bằng chứng thì không đề xuất đóng.
+   - **Cần bạn trả lời** — các câu hỏi, tách đoạn riêng ở cuối.
+4. User chốt (có thể từng phần) ⇒ ghi bằng **một** `task_batch`: `finish` (done, summary = bằng chứng) · `update`
+   (`due`, `follow_up="+3d"`, `priority`) · `set_status`. Mục cần chốt đã xong ⇒ `alert_resolve`; việc mới ⇒ `task_add`.
+   Dashboard tự đổi theo sau vài giây.
+5. Báo lại ≤ 4 dòng: đã đổi gì, việc đầu tiên nên làm. User bảo làm luôn ⇒ mục 2.
 
 ## 2b. Chạy liên tục (autopilot) — làm hết plan, chỉ dừng khi cần người
 
