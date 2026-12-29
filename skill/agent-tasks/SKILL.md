@@ -96,6 +96,11 @@ task_finish(T, status, summary, outputs)
   Đóng / mở lại cả plan ⇒ `plan_update(plan_id, status="closed"|"active")`.
 - Hook Stop chặn kết thúc lượt nếu task bạn giữ còn `in_progress` mà lượt này chưa cập nhật.
 
+### Xem chi tiết nhiều task một lần — `task_get(task_ids=[…])`
+
+Cần đọc ≥2 task ⇒ một lần `task_get(task_ids=["T12","T13"])`, không gọi lặp. Tối đa 10 task/lần, phần dư nằm ở
+`remaining`; mã sai nằm ở `errors`. Mặc định 5 sự kiện/task, cần nhiều hơn thì thêm `events=30`.
+
 ### Cập nhật nhiều task một lần — `task_batch`
 
 Động tới ≥ 2 task (dời hạn cả loạt, huỷ/mở lại nhiều task, đóng các task đã làm xong, ghi chú hàng loạt) ⇒ **một**
@@ -178,7 +183,7 @@ today" (dashboard có nút **Rà soát hôm nay** gửi đúng câu này) ⇒ kh
 
 1. **Lấy danh sách**: `today()` (mọi project) hoặc `today(repo="X")`. Đây là đúng danh sách trên dashboard — KHÔNG tự
    dựng danh sách khác từ `plan_list` / `task_list`.
-2. **Đối chiếu thực tế** (chỉ đọc), ưu tiên `urgent`, `decisions`, rồi `waiting` cao; tối đa ~10 mục: `task_get(T)` xem
+2. **Đối chiếu thực tế** (chỉ đọc), ưu tiên `urgent`, `decisions`, rồi `waiting` cao; tối đa ~10 mục: `task_get(task_ids=[…])` xem
    acceptance + diễn biến cuối; `git log` ở `projects[].path` theo scope từ `last_update` tới nay; file/tài liệu ở
    `docs`. Tìm: đã làm xong mà chưa đánh dấu · hạn không còn đúng · điều kiện chặn đã hết · không còn cần. Việc diễn ra
    ngoài máy (khách trả lời chưa, đã họp chưa) ⇒ không đoán, đưa vào câu hỏi cho user.

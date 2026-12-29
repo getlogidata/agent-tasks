@@ -274,9 +274,16 @@ def task_list(plan_id: str | None = None, status: list[str] | None = None, repo:
 
 
 @mcp.tool()
-def task_get(task_id: str) -> dict:
-    """Chi tiết task: mô tả, acceptance, phụ thuộc, task con, 30 sự kiện gần nhất."""
-    return _run(core.get_task, task_id)
+def task_get(task_id: str | None = None, task_ids: list[str] | None = None, events: int | None = None) -> dict:
+    """Chi tiết task: mô tả, acceptance, phụ thuộc, task con, sự kiện gần nhất.
+    Xem ≥2 task → MỘT lần task_ids=["T12","T13"], không gọi lặp; tối đa 10 task/lần, trả {tasks, errors (mã sai),
+    remaining (phần dư → gọi tiếp)}. events = số sự kiện mỗi task (mặc định 30 với task_id, 5 với task_ids)."""
+    if task_ids:
+        ids = ([task_id] if task_id else []) + task_ids
+        return _run(core.get_tasks, ids, 5 if events is None else events)
+    if not task_id:
+        return {"ok": False, "error": "cần task_id hoặc task_ids"}
+    return _run(core.get_task, task_id, 30 if events is None else events)
 
 
 @mcp.tool()

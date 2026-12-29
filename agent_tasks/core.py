@@ -562,7 +562,7 @@ def _rollup_parent(con, parent_id, actor=None, session_id=None):
         parent_id = p["parent_id"]
 
 
-def task_dict(con, r: sqlite3.Row, detail=False) -> dict:
+def task_dict(con, r: sqlite3.Row, detail=False, events=30) -> dict:
     d = {k: r[k] for k in ("id", "plan_id", "parent_id", "key", "title", "status", "progress",
                            "priority", "owner", "repo", "blocked_reason")}
     d["id"] = f"T{r['id']}"
@@ -601,8 +601,8 @@ def task_dict(con, r: sqlite3.Row, detail=False) -> dict:
         d["children"] = [task_dict(con, c) for c in _children(con, r["id"])]
         d["events"] = [dict(ts=fmt_ts(e["ts"]), kind=e["kind"], message=e["message"], progress=e["progress"],
                             actor=e["actor"])
-                       for e in con.execute("SELECT * FROM events WHERE task_id=? ORDER BY id DESC LIMIT 30",
-                                            (r["id"],))]
+                       for e in con.execute("SELECT * FROM events WHERE task_id=? ORDER BY id DESC LIMIT ?",
+                                            (r["id"], events))]
     return d
 
 
@@ -1433,8 +1433,32 @@ def note(con, task_id, message, actor=None) -> dict:
     return {"ok": True}
 
 
-def get_task(con, task_id) -> dict:
-    return task_dict(con, _task_row(con, tid(task_id)), detail=True)
+def get_task(con, task_id, events=30) -> dict:
+    return task_dict(con, _task_row(con, tid(task_id)), detail=True, events=max(0, events))
+
+
+GET_TASKS_MAX = 10  # ~2.750 ký tự/task (p99 ~7.300): 10 task vẫn dưới trần 25k token kết quả MCP của Claude Code
+
+
+def get_tasks(con, task_ids, events=5) -> dict:
+    """Chi tiết nhiều task, giữ thứ tự, bỏ mã trùng. Mã sai → errors, không làm hỏng các task còn lại.
+    Quá GET_TASKS_MAX → phần dư nằm ở remaining để gọi tiếp."""
+    ids, errors = [], []
+    for v in task_ids:
+        try:
+            i = tid(v)
+        except TaskError as e:
+            errors.append({"task_id": str(v), "error": str(e)})
+            continue
+        if i not in ids:
+            ids.append(i)
+    tasks = []
+    for i in ids[:GET_TASKS_MAX]:
+        try:
+            tasks.append(get_task(con, i, events))
+        except TaskError as e:
+            errors.append({"task_id": f"T{i}", "error": str(e)})
+    return {"tasks": tasks, "errors": errors, "remaining": [f"T{i}" for i in ids[GET_TASKS_MAX:]]}
 
 
 # ───────────────────────── thao tác cấu trúc (replan) ─────────────────────────
