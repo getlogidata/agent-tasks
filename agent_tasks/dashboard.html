@@ -152,9 +152,10 @@ aside h2,.panel h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;
 .flt button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
 .pall{display:flex;justify-content:space-between;font-weight:600;padding:6px 8px;border-radius:6px;cursor:pointer;margin-bottom:4px}
 .pall:hover{background:#f3f5f9}.pall.on{background:#eef4ff;box-shadow:inset 3px 0 0 var(--blue)}
-.grp>.gh{display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:650;text-transform:uppercase;color:var(--mut);padding:7px 4px 3px;cursor:pointer;letter-spacing:.03em;user-select:none}
+.grp>.gh{display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:650;text-transform:uppercase;color:var(--mut);padding:1px 4px 1px 2px;cursor:pointer;letter-spacing:.03em;user-select:none}
 .grp>.gh:hover{color:var(--ink);background:#f3f5f9}.grp>.gh{border-radius:6px}.grp>.gh.on{color:var(--ink);background:#eef4ff;box-shadow:inset 3px 0 0 var(--blue)}
-.grp>.gh .car{display:inline-block;width:16px;text-align:center;border-radius:4px}.grp>.gh .car:hover{background:#dfe5ef}
+.grp>.gh>span:first-child{display:flex;align-items:center;gap:2px;min-width:0}
+.grp>.gh .car{display:inline-flex;align-items:center;justify-content:center;flex:none;width:30px;height:30px;font-size:20px;line-height:1;border-radius:6px}.grp>.gh .car:hover{background:#dfe5ef;color:var(--blue)}
 .pl{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:3px 6px;align-items:center;padding:5px 6px;border-radius:6px;cursor:pointer}
 .pl:hover{background:#f3f5f9}.pl.on{background:#eef4ff;box-shadow:inset 3px 0 0 var(--blue)}.pl .pid{color:var(--mut);font-size:11px;font-variant-numeric:tabular-nums}
 .pl .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pl .bar{grid-column:2/4;margin-top:0}.pl.closed{opacity:.65}
