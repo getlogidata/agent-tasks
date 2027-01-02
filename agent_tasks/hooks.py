@@ -37,6 +37,53 @@ def status_brief(con, repo) -> str:
     return ("Trạng thái task repo " + repo + ":\n" + "\n".join(lines)) if lines else ""
 
 
+def payload(resp) -> dict:
+    """Kết quả tool MCP: chuỗi JSON, hoặc list content block chứa chuỗi JSON; có thể bọc thêm {"result": …}."""
+    if isinstance(resp, dict) and "content" in resp:
+        resp = resp["content"]
+    if isinstance(resp, list):
+        resp = next((b.get("text") for b in resp if isinstance(b, dict) and b.get("type") == "text"), None)
+    if isinstance(resp, str):
+        try:
+            resp = json.loads(resp)
+        except ValueError:
+            return {}
+    if isinstance(resp, dict) and isinstance(resp.get("result"), dict):
+        resp = resp["result"]
+    return resp if isinstance(resp, dict) else {}
+
+
+def finished_plan(con, tool, args, res) -> tuple[bool, int | None]:
+    """Tool vừa chạy có phải điểm dừng tự nhiên không (xong task / dừng chạy liên tục) → (có, plan_id)."""
+    task = run = None
+    if tool.endswith("__task_finish") and res.get("ok"):
+        task = args.get("task_id")
+    elif tool.endswith("__task_batch"):
+        task = next((r["task_id"] for r in reversed(res.get("results") or [])
+                     if r.get("op") == "finish" and r.get("ok")), None)
+    elif tool.endswith("__autopilot") and res.get("ok") and res.get("stopped"):
+        run = res["stopped"][0]
+    if task:
+        r = con.execute("SELECT plan_id FROM tasks WHERE id=?", (core.tid(task),)).fetchone()
+    elif run:
+        r = con.execute("SELECT plan_id FROM autoruns WHERE id=?", (int(run.lstrip("R")),)).fetchone()
+    else:
+        return False, None
+    return True, r["plan_id"] if r else None
+
+
+def context_hint(con, data, sid, repo, cfg, event, plan_id=None) -> str | None:
+    """Gợi ý dọn context. Subagent có context riêng và không /clear được → bỏ qua. Lỗi ở đây không được
+    làm mất các lời nhắc khác của hook."""
+    if data.get("agent_id") or str((data.get("tool_input") or {}).get("agent") or "").startswith("sub:"):
+        return None
+    try:
+        return core.context_hint(con, sid, data.get("transcript_path"), repo, event, plan_id, cfg)
+    except Exception as e:
+        print(f"agent_tasks context_hint lỗi: {e}", file=sys.stderr)
+        return None
+
+
 def main():
     event = sys.argv[1] if len(sys.argv) > 1 else ""
     data = json.loads(sys.stdin.buffer.read().decode("utf-8") or "{}")
@@ -76,6 +123,9 @@ def main():
         auto = core.autopilot_brief(con, sid)
         if auto:
             msgs.append(auto)
+        hint = context_hint(con, data, sid, repo, cfg, "prompt")
+        if hint:
+            msgs.append(hint)
         if msgs:
             out({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "\n".join(msgs)}})
 
@@ -88,6 +138,10 @@ def main():
             task_id = (data.get("tool_input") or {}).get("task_id")
             if task_id:
                 core.bind_session(con, task_id, sid)
+        elif tool.endswith("__task_batch"):
+            for r in payload(resp).get("results") or []:
+                if r.get("op") == "start" and r.get("ok"):
+                    core.bind_session(con, r["task_id"], sid)
         elif tool.endswith("__autopilot") and "run_id" in txt:
             import re  # tool_response có thể là JSON lồng trong content block (ngoặc kép bị escape)
             m = re.search(r'run_id\W+(R\d+)', txt)
@@ -96,6 +150,11 @@ def main():
         elif tool in ("Edit", "Write", "NotebookEdit", "MultiEdit"):
             with core.tx(con):
                 con.execute("UPDATE sessions SET edited_at=? WHERE session_id=?", (core.now(), sid))
+        if tool.startswith("mcp__"):
+            hit, plan_id = finished_plan(con, tool, data.get("tool_input") or {}, payload(resp))
+            hint = context_hint(con, data, sid, repo, cfg, "finish", plan_id) if hit else None
+            if hint:
+                out({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": hint}})
 
     elif event in ("stop", "subagent-stop"):
         if data.get("stop_hook_active"):

@@ -225,6 +225,23 @@ User nói "**chạy liên tục**", "chạy hết plan P3", "làm tới khi cầ
    Xem đang bật ở đâu: `autopilot(action="status")` (hoặc `report(plan_id).autopilot`).
 7. Muốn nhanh hơn: các task trong `parallel_batch` giao subagent song song (mục 3), agent chính vẫn giữ vòng lặp.
 
+## 2e. Dọn context khi xong task
+
+Hook nhắc "Phiên đang nặng ~Nk token" khi vừa xong task / dừng chạy liên tục, hoặc khi người dùng quay lại mà cache đã hết hạn.
+Agent không tự `/clear` được, người dùng là người bấm:
+
+1. Kiểm `summary` vừa ghi: phiên khác đọc `task_get` có làm tiếp được không? Thiếu quyết định, đường dẫn, bước tiếp, hay
+   thay đổi chưa commit thì bổ sung bằng `task_note` trước.
+2. Cuối câu trả lời, nói 1–2 câu: phiên đang nặng bao nhiêu, nên `/clear` hoặc mở phiên mới, kèm câu để dán:
+   `làm tiếp T13 của plan P5`. Có tool `suggestSession` (VSCode) thì gọi để người dùng chỉ cần bấm nút.
+   Không tự bắt đầu task kế trong lượt đó, trừ khi người dùng đã bảo làm luôn.
+3. Người dùng chọn làm tiếp ở phiên này ⇒ làm, không nhắc lại tới khi hook nhắc lần nữa.
+
+- Lời nhắc "cache hết hạn": yêu cầu mới cần nội dung cũ của phiên ⇒ cứ làm, không nhắc.
+- Đang chạy liên tục: hook im lặng, KHÔNG gợi ý `/clear` giữa chừng (phiên đóng là tắt chạy liên tục). Còn nhiều task ⇒ giao
+  task cho subagent (mục 3) để phiên chính nhẹ; gợi ý dọn ở điểm dừng.
+- Codex không có hook: xong một task dài mà còn task khác ⇒ tự áp dụng bước 1–2 (`/new` thay cho `/clear`).
+
 ## 3. Chạy song song
 
 - Nhiều phiên: mỗi phiên `task_next` → `task_start` task khác nhau (claim nguyên tử, không giẫm nhau).

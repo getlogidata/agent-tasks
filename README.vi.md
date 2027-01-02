@@ -144,14 +144,26 @@ Ngoài các project đó: hook im lặng, tool MCP vẫn gọi được nhưng k
 | `stale_minutes` | task in_progress im lặng quá số phút này bị đánh dấu "im lặng" (mặc định 30) |
 | `review_stale_days` | `plan_review` coi plan / task bị chặn không có sự kiện quá số ngày này là ngủ / kẹt lâu (mặc định 7) |
 | `review_after_days` | nhắc replan plan chưa rà soát quá số ngày này; plan đã rà soát thì ẩn phát hiện trong khoảng này (mặc định 7; `0` = tắt nhắc) |
+| `context_hint` | mặc định `true`; `false` = không bao giờ gợi ý dọn phiên nặng |
+| `context_hint_soft` | từ mức token này, gợi ý sau khi xong task nếu còn ít nhất 2 task agent sẵn sàng hoặc task kế thuộc plan khác (mặc định 150000) |
+| `context_hint_hard` | trên mức này, còn 1 task agent sẵn sàng là gợi ý (mặc định 200000) |
+| `context_hint_idle` | trên mức này, gợi ý khi bạn quay lại mà cache đã hết hạn (mặc định 100000) |
 | `dashboard_port` | mặc định 8765 |
 | `db` | đường dẫn file DB (mặc định `~/.local/share/agent_tasks/tasks.db`) |
 
 ### Hook làm gì
 
-SessionStart (nạp quy tắc + trạng thái task của project + plan nên replan, tự bật dashboard) · UserPromptSubmit (nhắc task đang giữ) ·
-PostToolUse (gắn task ↔ phiên, gắn lượt chạy liên tục ↔ phiên) · Stop/SubagentStop (chặn dừng khi task in_progress chưa cập nhật trong lượt; phiên đang **chạy liên tục** mà plan còn task agent sẵn sàng thì chặn dừng để làm tiếp) ·
+SessionStart (nạp quy tắc + trạng thái task của project + plan nên replan, tự bật dashboard) · UserPromptSubmit (nhắc task đang giữ; phiên nặng mà cache đã hết hạn) ·
+PostToolUse (gắn task ↔ phiên, gắn lượt chạy liên tục ↔ phiên; phiên nặng khi vừa xong task) · Stop/SubagentStop (chặn dừng khi task in_progress chưa cập nhật trong lượt; phiên đang **chạy liên tục** mà plan còn task agent sẵn sàng thì chặn dừng để làm tiếp) ·
 SessionEnd (task dở → paused).
+
+### Gợi ý dọn phiên nặng
+
+Trong phiên dài, mỗi lượt gọi đều đọc lại toàn bộ context, nên lúc vừa xong task là lúc rẻ nhất để bắt đầu lại: tiến độ đã nằm
+trong DB, phiên mới nhận tiếp được task kế. Khi xong task (hoặc dừng chạy liên tục) ở phiên nặng, hook nhắc agent gợi ý bạn
+`/clear` hoặc mở phiên mới, kèm câu để dán như "làm tiếp T13 của plan P5". Đây chỉ là gợi ý, bạn là người quyết định. Hook
+đọc độ lớn context từ cuối transcript của phiên, nhắc một lần và chỉ nhắc lại khi tăng thêm 50k token; im lặng khi đang chạy
+liên tục, trong subagent và khi phiên còn giữ task in_progress. Chỉ có ở Claude Code; với Codex thì skill mang cùng lời khuyên.
 
 ### Chạy liên tục (autopilot)
 

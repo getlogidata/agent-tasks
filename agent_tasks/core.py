@@ -46,7 +46,8 @@ def norm_assignee(v) -> str:
 
 def load_config() -> dict:
     cfg = {"projects": [], "all_git_repos": False, "strict": False, "stale_minutes": 30,
-           "review_stale_days": 7, "review_after_days": 7, "dashboard_port": 8765, "db": str(DATA_DIR / "tasks.db")}
+           "review_stale_days": 7, "review_after_days": 7, "context_hint": True, "context_hint_soft": 150_000,
+           "context_hint_hard": 200_000, "context_hint_idle": 100_000, "dashboard_port": 8765, "db": str(DATA_DIR / "tasks.db")}
     if CONFIG_PATH.exists():
         cfg.update(json.loads(CONFIG_PATH.read_text(encoding="utf-8")))
     cfg["projects"] = cfg.get("projects", []) + cfg.pop("repos", [])  # tương thích khoá cũ
@@ -357,6 +358,11 @@ def connect(path: str | None = None) -> sqlite3.Connection:
     if "client" not in {r[1] for r in con.execute("PRAGMA table_info(sessions)")}:
         try:  # claude (hook) | codex | tên client MCP khác (server tự ghi)
             con.execute("ALTER TABLE sessions ADD COLUMN client TEXT")
+        except sqlite3.OperationalError:
+            pass
+    if "hint_ctx" not in {r[1] for r in con.execute("PRAGMA table_info(sessions)")}:
+        try:  # context (token) ở lần nhắc dọn context gần nhất của phiên
+            con.execute("ALTER TABLE sessions ADD COLUMN hint_ctx INTEGER")
         except sqlite3.OperationalError:
             pass
     return con
@@ -2780,6 +2786,124 @@ def autopilot_brief(con, session_id) -> str | None:
 def autopilot_end_session(con, session_id):
     if _active_runs(con, session_id=session_id):
         autopilot_stop(con, "phiên Claude kết thúc", actor="hook", session_id=session_id)
+
+
+# ───────────────────────── gợi ý dọn context (dùng bởi hook) ─────────────────────────
+# Phiên càng nặng thì mỗi lượt gọi càng tốn (đọc lại toàn bộ context từ cache). Xong một task là lúc rẻ nhất để
+# /clear: tiến độ đã nằm trong DB. Hook chỉ đo và nhắc; người dùng là người bấm /clear.
+
+TAIL_CHUNK = 256 * 1024
+TAIL_MAX = 4 * 1024 * 1024  # đo 460 phiên: 99% khoảng cách giữa hai lượt assistant < 2,9 MB
+HINT_STEP = 50_000  # đã nhắc rồi thì chỉ nhắc lại khi context đổi thêm chừng này
+
+
+def _tail_lines(path, max_bytes):
+    """Các dòng trọn vẹn của file, từ cuối lên, đọc tối đa max_bytes."""
+    with open(path, "rb") as f:
+        pos = f.seek(0, os.SEEK_END)
+        floor, parts = max(0, pos - max_bytes), []  # parts: các mảnh (ngược) của dòng chưa thấy điểm đầu
+        while pos > floor:
+            n = min(TAIL_CHUNK, pos - floor)
+            pos -= n
+            f.seek(pos)
+            head, *rest = f.read(n).split(b"\n")
+            if rest:
+                yield rest.pop() + b"".join(reversed(parts))
+                yield from reversed(rest)
+                parts = []
+            parts.append(head)
+        if pos == 0:
+            yield b"".join(reversed(parts))
+
+
+def read_context(transcript_path, max_bytes=TAIL_MAX) -> dict | None:
+    """Context hiện tại của phiên = usage của lượt assistant chính gần nhất trong transcript Claude Code.
+    Trả {tokens, ts, ttl (giây)}; None khi không đọc được, hoặc phiên vừa compact (chưa có số mới)."""
+    try:
+        for line in _tail_lines(transcript_path, max_bytes):
+            if b'"assistant"' not in line and b'"compact_boundary"' not in line:
+                continue
+            try:
+                d = json.loads(line)
+            except ValueError:  # dòng cuối đang ghi dở
+                continue
+            if not isinstance(d, dict) or d.get("isSidechain"):
+                continue
+            if d.get("subtype") == "compact_boundary":
+                return None
+            m = d.get("message")
+            if d.get("type") != "assistant" or not isinstance(m, dict) or m.get("model") == "<synthetic>":
+                continue
+            u = m.get("usage")
+            if not u:
+                continue
+            tokens = sum(u.get(k) or 0 for k in
+                         ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+            cc = u.get("cache_creation") or {}
+            short = cc.get("ephemeral_5m_input_tokens") and not cc.get("ephemeral_1h_input_tokens")
+            ts = datetime.fromisoformat(d["timestamp"].replace("Z", "+00:00")).timestamp()
+            return {"tokens": tokens, "ts": ts, "ttl": 300 if short else 3600}
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        pass
+    return None
+
+
+def context_rule(tokens, cfg, *, event="finish", ready=0, other_plan=False, expired=False, held=False,
+                 autopilot=False, last_hint=None) -> str | None:
+    """Có nên nhắc dọn context không → None | 'clear' (còn việc) | 'done' (hết việc) | 'idle' (cache đã hết hạn).
+    event: 'finish' (vừa xong task / dừng chạy liên tục) | 'prompt' (người dùng vừa gửi tin).
+    ready = số task agent sẵn sàng; other_plan = task kế thuộc plan khác; held = phiên còn giữ task in_progress;
+    last_hint = context ở lần nhắc trước."""
+    if not cfg.get("context_hint", True) or autopilot or held:  # /clear làm tắt autopilot + tạm dừng task đang giữ
+        return None
+    if last_hint is not None and abs(tokens - last_hint) < HINT_STEP:  # giảm nhiều = đã compact, tính lại từ đầu
+        return None
+    if event == "prompt":
+        return "idle" if expired and tokens > cfg["context_hint_idle"] else None
+    if tokens < cfg["context_hint_soft"]:
+        return None
+    if not ready:
+        return "done"
+    return "clear" if tokens > cfg["context_hint_hard"] or ready >= 2 or other_plan else None
+
+
+def context_hint(con, session_id, transcript_path, repo, event="finish", plan_id=None, cfg=None) -> str | None:
+    """Lời nhắc dọn context cho hook đính vào additionalContext, hoặc None. plan_id = plan của việc vừa xong."""
+    cfg = cfg or load_config()
+    if not cfg.get("context_hint", True):
+        return None
+    c = read_context(transcript_path)
+    if not c or c["tokens"] < min(cfg["context_hint_soft"], cfg["context_hint_idle"]):
+        return None
+    s = con.execute("SELECT hint_ctx FROM sessions WHERE session_id=?", (session_id,)).fetchone()
+    nxt, ready, other = None, 0, False
+    if event == "finish":
+        for p in ([plan_id] if plan_id else []) + [None]:  # ưu tiên task cùng plan, hết mới sang plan khác
+            r = ready_tasks(con, p, repo=None if p else repo)
+            if r["parallel_batch"]:
+                nxt = r["parallel_batch"][0]
+                ready = len(r["parallel_batch"]) + len(r["ready_but_scope_overlap_in_batch"])
+                other = bool(plan_id) and not p
+                break
+    # run bật khi cwd chưa thuộc project thì chưa gắn phiên: cùng plan vẫn coi là đang chạy liên tục
+    runs = _active_runs(con, session_id=session_id) or [
+        r for r in (_active_runs(con, plan_id=plan_id) if plan_id else []) if not r["session_id"]]
+    kind = context_rule(c["tokens"], cfg, event=event, ready=ready, other_plan=other,
+                        expired=now() - c["ts"] > c["ttl"], held=bool(session_tasks(con, session_id)),
+                        autopilot=bool(runs), last_hint=s and s["hint_ctx"])
+    if not kind:
+        return None
+    with tx(con):
+        con.execute("UPDATE sessions SET hint_ctx=? WHERE session_id=?", (c["tokens"], session_id))
+    head = f"[agent_tasks] Phiên đang nặng ~{c['tokens'] // 1000}k token"
+    tail = " Cách nói với người dùng: skill agent-tasks, mục Dọn context."
+    if kind == "idle":
+        return (f"{head} và đã nghỉ đủ lâu để cache hết hạn, làm tiếp ở đây phải nạp lại toàn bộ. Nếu yêu cầu mới không "
+                "cần nội dung cũ của phiên: gợi ý người dùng /clear hoặc mở phiên mới trước khi làm." + tail)
+    if kind == "done":
+        return f"{head}, không còn task sẵn sàng. Khuyên người dùng làm việc sau ở phiên mới (hoặc /clear)." + tail
+    return (f"{head}, mỗi lượt gọi đều đọc lại chừng đó. Trước khi làm tiếp {nxt['id']} ({_short(nxt['title'], 80)}): "
+            "gợi ý người dùng /clear hoặc mở phiên mới." + tail)
 
 
 def list_sessions(con, hours=24) -> list[dict]:

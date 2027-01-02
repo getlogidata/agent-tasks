@@ -145,14 +145,27 @@ Outside those projects the hooks stay silent; MCP tools still work but nothing i
 | `stale_minutes` | an in_progress task with no update for this many minutes is flagged "silent" (default 30) |
 | `review_stale_days` | `plan_review` treats a plan / blocked task with no events for this many days as dormant / stuck (default 7) |
 | `review_after_days` | remind to replan a plan not reviewed for this many days; a reviewed plan's findings stay hidden this long (default 7; `0` = no reminders) |
+| `context_hint` | default `true`; `false` = never suggest clearing a heavy session |
+| `context_hint_soft` | from this many tokens, suggest it after a task when at least 2 agent tasks are ready or the next one is in another plan (default 150000) |
+| `context_hint_hard` | above this, suggest it when any agent task is ready (default 200000) |
+| `context_hint_idle` | above this, suggest it when you come back after the prompt cache expired (default 100000) |
 | `dashboard_port` | default 8765 |
 | `db` | DB file path (default `~/.local/share/agent_tasks/tasks.db`) |
 
 ### What the hooks do
 
-SessionStart (loads the rules + the project's task state + plans due for a replan, starts the dashboard) · UserPromptSubmit (reminds about held tasks) ·
-PostToolUse (links task ↔ session, autopilot run ↔ session) · Stop/SubagentStop (blocks stopping while an in_progress task wasn't updated this turn; in **autopilot** it also blocks stopping while the plan still has ready agent tasks) ·
+SessionStart (loads the rules + the project's task state + plans due for a replan, starts the dashboard) · UserPromptSubmit (reminds about held tasks; heavy session with an expired cache) ·
+PostToolUse (links task ↔ session, autopilot run ↔ session; heavy session after a task) · Stop/SubagentStop (blocks stopping while an in_progress task wasn't updated this turn; in **autopilot** it also blocks stopping while the plan still has ready agent tasks) ·
 SessionEnd (unfinished tasks → paused).
+
+### Heavy session hint
+
+Every call in a long session re-reads its whole context, so the cheapest moment to start fresh is right after a task: progress
+is already in the DB, and a new session picks up the next task. When a task finishes (or autopilot stops) in a heavy session,
+the hook tells the agent to suggest `/clear` or a new session, with a line to paste such as "continue T13 of plan P5". It only
+suggests; you decide. It reads the context size from the end of the session transcript, speaks once and again only after
+another 50k tokens, and stays silent in autopilot, in subagents, and while the session still holds an in_progress task.
+Claude Code only; on Codex the skill carries the same advice.
 
 ### Autopilot (run continuously)
 
